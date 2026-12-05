@@ -35,7 +35,7 @@ OCR 模型來源與授權見 `src/ocr/MODEL-NOTICE.txt` 與 [THIRD-PARTY-NOTICES
 
 ```
 immersive-translator/
-├── build.js                  # esbuild 構建腳本（含 manifest 生成）
+├── build.js                  # esbuild 建置腳本（含 manifest 產生）
 ├── src/
 │   ├── background/index.ts   # Service Worker：訊息路由、引擎降級
 │   ├── content/
@@ -54,7 +54,7 @@ immersive-translator/
 │       ├── utils/            # 佇列、信號量、重試、去抖動等
 │       └── i18n/             # 4 語系 UI 文案
 ├── public/_locales/          # Chrome i18n
-└── assets/icons/             # 自動生成圖示
+└── assets/icons/             # 自動產生圖示
 ```
 
 ## 關於付費牆
@@ -73,9 +73,9 @@ immersive-translator/
 ## 開發
 
 ```bash
-npm install          # 安裝依賴（含 pdfjs-dist 3.11.174，構建時自動複製）
+npm install          # 安裝相依套件（含 pdfjs-dist 3.11.174，建置時自動複製）
 npm run dev          # watch 模式
-npm run build        # 生產構建 → dist/
+npm run build        # 正式建置 → dist/
 npm run typecheck    # TypeScript 檢查
 ```
 
@@ -86,9 +86,9 @@ npm run typecheck    # TypeScript 檢查
 3. 點「載入未封裝項目」→ 選擇 `dist/` 資料夾
 4. 測試：開任意英文網頁 → 點工具列圖示 → 「翻譯此頁面」
 
-### 快捷鍵
+### 快速鍵
 
-| 快捷鍵 | 功能 |
+| 快速鍵 | 功能 |
 |---|---|
 | `Alt+T` | 切換頁面翻譯 |
 | `Alt+P` | 開啟側邊欄 |
@@ -137,7 +137,7 @@ npm run verify:audit  # 資安修復驗證（10 項檢查）
 npm run typecheck  # TypeScript 檢查
 ```
 
-資安稽核報告：`SECURITY-AUDIT.md`（未隨仓库發布）
+資安稽核報告：`SECURITY-AUDIT.md`（未隨儲存庫發布）
 
 ## 授權
 
