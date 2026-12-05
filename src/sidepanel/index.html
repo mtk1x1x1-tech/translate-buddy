@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>翻譯小助手</title>
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.5"/>
+            <path d="M3.5 12h17M12 3.5c2.2 2.4 3.3 5.4 3.3 8.5s-1.1 6.1-3.3 8.5c-2.2-2.4-3.3-5.4-3.3-8.5s1.1-6.1 3.3-8.5Z"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="title">翻譯小助手</span>
+          <span class="subtitle">沉浸式雙語翻譯</span>
+        </div>
+      </div>
+      <button id="settings-btn" class="icon-btn" type="button" title="設定" aria-label="設定">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3.1"/>
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.05A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.05A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.05A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.05a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.05a1.7 1.7 0 0 0-1.55 1Z"/>
+        </svg>
+      </button>
+    </header>
+
+    <!-- Main -->
+    <main class="content">
+      <!-- Primary action -->
+      <section class="hero">
+        <button id="translate-btn" class="translate-btn" type="button">
+          <span class="translate-btn-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 6h9M7.5 6c0 4.2 2 7.7 5 9.6M11.6 6c0 4.6-2.6 8.3-6.6 9.8"/>
+              <path d="m12.5 20 4-9.5 4 9.5M14.2 16.6h4.6"/>
+            </svg>
+          </span>
+          <span id="translate-btn-text" class="translate-btn-text">翻譯此頁面</span>
+        </button>
+        <div id="translate-status" class="translate-status" role="status" aria-live="polite"></div>
+        <button id="retry-page" class="feature-btn hidden" type="button">只重試失敗段落</button>
+      </section>
+
+      <!-- Languages -->
+      <section class="card">
+        <div class="lang-row">
+          <div class="lang-field">
+            <label class="micro-label" for="source-lang">來源</label>
+            <div class="select-wrap">
+              <select id="source-lang"></select>
+            </div>
+          </div>
+          <button id="swap-langs" class="swap-btn" type="button" title="交換語言" aria-label="交換語言">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 8h13l-3-3M20 16H7l3 3"/>
+            </svg>
+          </button>
+          <div class="lang-field">
+            <label class="micro-label" for="target-lang">目標</label>
+            <div class="select-wrap">
+              <select id="target-lang"></select>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Engine + expert -->
+      <section class="card stack">
+        <div class="field">
+          <label class="micro-label" for="engine-select">翻譯引擎</label>
+          <div class="select-wrap">
+            <select id="engine-select"></select>
+          </div>
+          <div id="engine-key-hint" class="hint warning hidden"></div>
+        </div>
+        <div class="field">
+          <label class="micro-label" for="expert-select">AI 專家</label>
+          <div class="select-wrap">
+            <select id="expert-select"></select>
+          </div>
+          <div class="hint" id="expert-hint"></div>
+        </div>
+      </section>
+
+      <!-- Page preferences -->
+      <section class="card stack">
+        <div class="lang-row">
+          <div class="lang-field">
+            <label class="micro-label" for="page-scope">翻譯範圍</label>
+            <select id="page-scope">
+              <option value="main">只翻正文</option>
+              <option value="all">翻譯整頁</option>
+              <option value="section" disabled>自訂區塊</option>
+            </select>
+          </div>
+          <div class="lang-field">
+            <label class="micro-label" for="page-display">譯文顯示</label>
+            <select id="page-display">
+              <option value="side-by-side">上下對照</option>
+              <option value="inline">行內跟隨</option>
+              <option value="replace">僅顯示譯文</option>
+              <option value="tooltip">滑鼠懸停</option>
+            </select>
+          </div>
+        </div>
+        <button class="feature-btn" id="pick-page-section" type="button">在網頁上選取區塊</button>
+        <div class="field">
+          <label class="micro-label" for="page-glossary">網頁術語表</label>
+          <select id="page-glossary"><option value="">使用全域術語表</option></select>
+        </div>
+        <label><input type="checkbox" id="page-ai-context"> AI 上下文翻譯（參考相鄰段落及標題）</label>
+        <label><input type="checkbox" id="page-on-demand"> 只翻讀到的內容（不預先翻譯整頁）</label>
+        <button class="feature-btn" id="save-site" type="button">記住此網站</button>
+        <button class="feature-btn hidden" id="forget-site" type="button">清除此網站偏好</button>
+        <div class="hint" id="site-status" role="status"></div>
+      </section>
+
+      <!-- Quick translate -->
+      <section class="card">
+        <label class="micro-label" for="quick-input">快速翻譯</label>
+        <textarea id="quick-input" placeholder="輸入文字即時翻譯…" rows="3" spellcheck="false"></textarea>
+        <div id="quick-result" class="quick-result hidden"></div>
+      </section>
+
+      <!-- Features -->
+      <section class="card">
+        <h3 class="card-title">功能</h3>
+        <div class="manga-config">
+          <div class="manga-config-text">
+            <span class="micro-label">漫畫翻譯</span>
+            <span id="manga-config-summary" class="hint">自動 · 完整模型 · 黑體</span>
+          </div>
+          <button id="open-manga-settings" class="feature-btn compact" type="button">翻譯設定</button>
+        </div>
+        <div class="feature-list">
+          <button class="feature-btn" id="btn-manga" type="button">
+            <span class="feature-label">翻譯此頁漫畫</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-manga-fast" type="button"
+            title="優先翻譯主要對話框；小字或少數氣泡可能需要完整模式補掃">
+            <span class="feature-label">快速翻譯此頁漫畫</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-auto-image" type="button">自動翻譯此頁圖片</button>
+          <button class="feature-btn" id="btn-image" type="button">框選圖片翻譯</button>
+          <button class="feature-btn" id="btn-pdf" type="button">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/>
+                <path d="M14 3v5h5M8.5 13h7M8.5 17h4.5"/>
+              </svg>
+            </span>
+            <span class="feature-label">PDF 翻譯</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-subtitles" type="button">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="5" width="18" height="14" rx="2.5"/>
+                <path d="M7 12.5h3.5M13.5 12.5H17M7 16h6.5"/>
+              </svg>
+            </span>
+            <span class="feature-label">雙語字幕</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-epub" type="button">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/>
+                <path d="M4 18.5V5.5M8 7.5h7"/>
+              </svg>
+            </span>
+            <span class="feature-label">電子書翻譯</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-glossary" type="button">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H19v16H6.5A2.5 2.5 0 0 1 4 17.5Z"/>
+                <path d="M8 8h7M8 12h4.5"/>
+              </svg>
+            </span>
+            <span class="feature-label">術語表</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="feature-btn" id="btn-history" type="button">
+            <span class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4.5V10H9"/>
+                <path d="M12 8v4.4l3 1.8"/>
+              </svg>
+            </span>
+            <span class="feature-label">歷史記錄</span>
+            <span class="chev" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Usage -->
+      <section class="card usage" id="usage-card">
+        <div class="usage-head">
+          <h3 class="card-title">今日用量</h3>
+          <span class="usage-text" id="usage-text">0 / 200,000 字元</span>
+        </div>
+        <div class="usage-bar">
+          <div id="usage-fill" class="usage-fill"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer" id="footer">
+      <div class="footer-inner">
+        <div class="footer-text">
+          <strong>翻譯小助手</strong>
+          <span>所有功能免費使用</span>
+        </div>
+        <span id="app-version" class="version-label"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Views -->
+  <div id="view-history" class="view hidden">
+    <header class="header">
+      <button class="icon-btn back-btn" data-back type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
+      </button>
+      <span class="title">歷史記錄</span>
+      <button id="clear-history" class="icon-btn" type="button" title="清除" aria-label="清除歷史記錄">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 7h16M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l.8 12.1A2 2 0 0 0 9.3 21h5.4a2 2 0 0 0 2-1.9L17.5 7"/>
+        </svg>
+      </button>
+    </header>
+    <div class="view-content" id="history-list"></div>
+  </div>
+
+  <div id="view-glossary" class="view hidden">
+    <header class="header">
+      <button class="icon-btn back-btn" data-back type="button" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>
+      </button>
+      <span class="title">術語表</span>
+      <button id="add-glossary" class="icon-btn" type="button" title="新增" aria-label="新增術語">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </header>
+    <div class="view-content" id="glossary-list"></div>
+    <div id="glossary-limit-hint" class="limit-hint hidden"></div>
+  </div>
+
+  <script src="index.js"></script>
+</body>
+</html>

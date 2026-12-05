@@ -1,0 +1,143 @@
+export interface ImageBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ImageText extends ImageBox {
+  text: string;
+  vertical?: boolean;
+}
+
+export function cleanMangaTranslation(translated: string | undefined, original: string, target: string): string {
+  const output = translated?.trim() ?? '';
+  if (!target.startsWith('zh') || !output) return output;
+  const compact = output.normalize('NFKC').replace(/\s/g, '');
+  const source = original.normalize('NFKC').replace(/\s/g, '');
+  // Engines sometimes return the input or a partially translated line as a successful response.
+  const kana = compact.match(/[\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length ?? 0;
+  const han = compact.match(/\p{Script=Han}/gu)?.length ?? 0;
+  if (!han || kana > Math.floor(han / 4) || compact.length > Math.max(18, source.length * 3)) return '';
+  return output;
+}
+
+export function uncoveredBand(top: number, bottom: number, bands: readonly [number, number][]): [number, number] {
+  let best: [number, number] = [top, top];
+  let start = top;
+  for (const [coveredTop, coveredBottom] of [...bands].sort((a, b) => a[0] - b[0])) {
+    if (coveredBottom <= start) continue;
+    if (coveredTop >= bottom) break;
+    if (coveredTop - start > best[1] - best[0]) best = [start, coveredTop];
+    start = Math.max(start, coveredBottom);
+  }
+  return bottom - start > best[1] - best[0] ? [start, bottom] : best;
+}
+
+export const OCR_LANGUAGES = ['eng', 'jpn+eng', 'jpn_vert', 'chi_tra+eng', 'chi_sim+eng', 'kor'] as const;
+export type OcrLanguage = typeof OCR_LANGUAGES[number];
+export type ImageMode = 'image' | 'manga-rtl' | 'manga-ltr';
+
+/** chrome.storage.local keys shared by the side panel and the manga settings page. */
+export const IMAGE_SETTINGS_KEYS = [
+  'imageOcrLanguage', 'mangaTypography', 'specializedMangaOcr', 'mangaOcrQuality', 'mangaAutoMode', 'mangaDirection',
+  'mangaGpu', 'mangaContinuous',
+] as const;
+
+export type MangaOcrQuality = 'fast' | 'hybrid' | 'full';
+export type MangaAutoMode = 'auto' | 'fast' | 'manual';
+export type MangaDirection = 'rtl' | 'ltr' | 'webtoon';
+
+export interface MangaSettings {
+  /** Language used by the generic (non-manga) image buttons. */
+  language: OcrLanguage;
+  typography: { font: keyof typeof MANGA_FONTS; size: number };
+  /** 漫畫專用 CharSpot OCR */
+  specialized: boolean;
+  quality: MangaOcrQuality;
+  /** How the side panel's manga button starts. */
+  autoMode: MangaAutoMode;
+  direction: MangaDirection;
+  /** Run the text detector on the GPU (WebGPU) instead of the CPU. */
+  gpu: boolean;
+  /** Keep translating after the reader opens the next page. */
+  continuous: boolean;
+}
+
+export function mangaSettings(saved: Record<string, unknown> | undefined): MangaSettings {
+  const quality = saved?.mangaOcrQuality;
+  const autoMode = saved?.mangaAutoMode;
+  return {
+    language: OCR_LANGUAGES.includes(saved?.imageOcrLanguage as OcrLanguage)
+      ? saved!.imageOcrLanguage as OcrLanguage : 'eng',
+    typography: mangaTypography(saved?.mangaTypography as { font?: string; size?: number } | undefined),
+    specialized: saved?.specializedMangaOcr === true,
+    // Hybrid is the default: Nano first, Small only for bubbles Nano is unsure about.
+    quality: quality === 'fast' || quality === 'full' ? quality : 'hybrid',
+    autoMode: autoMode === 'fast' || autoMode === 'manual' ? autoMode : 'auto',
+    direction: saved?.mangaDirection === 'ltr' || saved?.mangaDirection === 'webtoon'
+      ? saved!.mangaDirection as MangaDirection : 'rtl',
+    gpu: saved?.mangaGpu === true,
+    continuous: saved?.mangaContinuous === true,
+  };
+}
+
+/** Korean vertical-scroll webtoon readers: launching manga mode on them
+ * auto-switches to the horizontal pipeline with Korean OCR, whatever the
+ * settings page says. */
+const KOREAN_WEBTOON_SITES = /(^|\.)naver\.com$/i;
+
+/** Turn the settings into the payload the image pipeline expects.
+ * Webtoon (直向長條、橫排文字) reuses the generic image pipeline with the OCR
+ * language chosen on the settings page (Korean for Naver, etc.). */
+export function mangaLaunch(settings: MangaSettings, pageUrl?: string) {
+  let direction = settings.direction;
+  if (pageUrl) {
+    try {
+      const url = new URL(pageUrl);
+      if (KOREAN_WEBTOON_SITES.test(url.hostname) && url.pathname.startsWith('/webtoon/')) {
+        direction = 'webtoon';
+      }
+    } catch {
+      /* keep the configured direction for malformed URLs */
+    }
+  }
+  const webtoon = direction === 'webtoon';
+  return {
+    mode: (webtoon ? 'image' : direction === 'ltr' ? 'manga-ltr' : 'manga-rtl') as ImageMode,
+    language: (webtoon ? 'kor' : 'jpn_vert') as OcrLanguage,
+    automatic: settings.autoMode !== 'manual',
+    fastManga: settings.autoMode === 'fast',
+    specializedManga: settings.specialized && !webtoon,
+    quality: settings.quality,
+    continuous: settings.continuous,
+  };
+}
+
+export const MANGA_FONTS = {
+  sans: '"Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif',
+  serif: '"Noto Serif CJK TC", "PMingLiU", "Songti TC", serif',
+  kai: '"DFKai-SB", "Kaiti TC", "KaiTi", serif',
+} as const;
+
+export function mangaTypography(value?: { font?: string; size?: number }) {
+  const font = value?.font;
+  const size = value?.size;
+  return {
+    font: font && Object.prototype.hasOwnProperty.call(MANGA_FONTS, font) ? font as keyof typeof MANGA_FONTS : 'sans',
+    size: typeof size === 'number' && Number.isInteger(size) && size >= 10 && size <= 72 ? size : 0,
+  };
+}
+
+export function orderMangaBlocks(blocks: ImageText[], rightToLeft: boolean): ImageText[] {
+  // shortcut: rows based on OCR block positions; irregular panel layouts need panel detection.
+  const rows: ImageText[][] = [];
+  for (const block of [...blocks].sort((a, b) => a.y - b.y)) {
+    const row = rows[rows.length - 1];
+    const first = row?.[0];
+    if (first && block.y - first.y <= Math.min(first.height, 0.08)) row.push(block);
+    else rows.push([block]);
+  }
+  const direction = rightToLeft ? -1 : 1;
+  return rows.flatMap(row => row.sort((a, b) => direction * (a.x - b.x)));
+}

@@ -1,0 +1,148 @@
+/*
+ * video content-script styles — loaded via manifest
+ * (immune to page CSP, unlike JS-injected <style>)
+ */
+
+
+.it-subtitle-overlay {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483000;
+  pointer-events: none;
+  text-align: center;
+  font-family: system-ui, -apple-system, sans-serif;
+  width: 90%;
+}
+.it-subtitle-overlay .it-sub-original {
+  display: block;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 1.1em;
+  line-height: 1.4;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+  margin-bottom: 4px;
+}
+.it-subtitle-overlay .it-sub-translated {
+  display: inline-block;
+  background: rgba(79, 70, 229, 0.85);
+  color: white;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 1em;
+  line-height: 1.5;
+  max-width: 95%;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+}
+.it-subtitle-overlay .it-sub-translated.it-loading {
+  opacity: 0.5;
+}
+/* Settings panel */
+.it-sub-settings {
+  position: fixed;
+  top: 60px;
+  right: 16px;
+  z-index: 2147483000;
+  background: rgba(23, 23, 35, 0.95);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 12px;
+  padding: 16px;
+  color: white;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  width: 280px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+}
+.it-sub-settings h4 { margin: 0 0 4px; font-size: 14px; }
+.it-sub-settings .it-sub-desc {
+  margin: 0 0 12px;
+  font-size: 11px;
+  color: rgba(255,255,255,0.6);
+  line-height: 1.4;
+}
+.it-sub-settings .it-sub-section-title {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(255,255,255,0.8);
+  border-top: 1px solid rgba(255,255,255,0.1);
+  padding-top: 8px;
+}
+.it-sub-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  cursor: pointer;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.it-sub-settings label > span { flex-shrink: 0; }
+.it-sub-settings select {
+  background: rgba(255,255,255,0.1);
+  color: white;
+  border: 1px solid rgba(255,255,255,0.2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  min-width: 120px;
+}
+.it-sub-settings input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+  max-width: 140px;
+  accent-color: #4f46e5;
+}
+.it-sub-settings input[type="color"] {
+  width: 32px;
+  height: 24px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  background: none;
+  padding: 0;
+}
+.it-sub-settings input[type="color"]::color-swatch-wrapper { padding: 0; }
+.it-sub-settings input[type="color"]::color-swatch { border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; }
+.it-sub-settings .it-sub-font-size-value {
+  min-width: 36px;
+  text-align: right;
+  font-size: 12px;
+  color: rgba(255,255,255,0.8);
+}
+.it-sub-settings .it-sub-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.it-sub-settings button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.2);
+  background: rgba(255,255,255,0.1);
+  color: white;
+  cursor: pointer;
+  font-size: 12px;
+  flex: 1;
+  min-width: 100px;
+}
+.it-sub-settings button:hover { background: rgba(255,255,255,0.2); }
+.it-sub-settings button.it-primary { background: #4f46e5; border-color: #4f46e5; }
+/* Toggle button */
+.it-sub-toggle {
+  position: fixed;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  z-index: 2147483000;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(79, 70, 229, 0.9);
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-size: 18px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+  transition: transform 0.2s, background 0.2s;
+}
+.it-sub-toggle:hover { transform: translateY(-50%) scale(1.1); }
+.it-sub-toggle.it-on { background: #10b981; }
+/* YouTube native subtitle hide */
+.it-hide-native-sub .ytp-caption-segment { display: none !important; }

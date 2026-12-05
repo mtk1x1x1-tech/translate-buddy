@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>翻譯小助手 - 設定</title>
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar Navigation -->
+    <nav class="sidebar">
+      <div class="sidebar-brand">
+        <span class="logo">🌐</span>
+        <span>翻譯小助手</span>
+      </div>
+      <button class="nav-item active" data-section="general">一般設定</button>
+      <button class="nav-item" data-section="engines">翻譯引擎</button>
+      <button class="nav-item" data-section="appearance">外觀樣式</button>
+      <button class="nav-item" data-section="manga">漫畫翻譯</button>
+      <button class="nav-item" data-section="glossary">術語表</button>
+      <button class="nav-item" data-section="prompts">AI 提示詞</button>
+      <button class="nav-item" data-section="domains">網站規則</button>
+      <button class="nav-item" data-section="data">資料管理</button>
+      <button class="nav-item" data-section="about">關於</button>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="main">
+      <!-- ============ General ============ -->
+      <section id="section-general" class="section active">
+        <h2>一般設定</h2>
+
+        <div class="field-group">
+          <h3>語言</h3>
+          <div class="field">
+            <label>預設目標語言</label>
+            <select id="pref-target-lang"></select>
+          </div>
+          <div class="field">
+            <label>預設來源語言</label>
+            <select id="pref-source-lang"></select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>行為</h3>
+          <div class="field field-checkbox">
+            <label>
+              <input type="checkbox" id="pref-translate-on-select">
+              選取文字時自動顯示翻譯
+            </label>
+          </div>
+          <div class="field field-checkbox">
+            <label>
+              <input type="checkbox" id="pref-translate-on-hover">
+              滑鼠懸停時翻譯段落
+            </label>
+          </div>
+          <div class="field">
+            <label>懸停延遲（毫秒）</label>
+            <input type="number" id="pref-hover-delay" min="100" max="3000" step="100">
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-ai-context"> 預設啟用 AI 上下文翻譯</label>
+            <p class="hint">網頁、PDF、電子書及字幕會把少量相鄰文字交給 AI 參考。可在側邊欄為個別網站調整。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>快捷鍵</h3>
+          <p class="hint">組合鍵即可自動啟動/關閉網頁翻譯。基於瀏覽器安全限制，變更組合鍵需在下方瀏覽器頁面進行（本擴充功能無法程式修改）。</p>
+          <div id="shortcut-list" class="shortcut-list"></div>
+          <div class="field-actions">
+            <button id="open-shortcuts" class="btn btn-primary">前往瀏覽器快捷鍵設定</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>功能開關</h3>
+          <p class="hint">關閉後會立即移除已開啟頁面上的按鈕／字幕；重新開啟請重新整理該頁面。</p>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-pdf"> PDF 翻譯</label>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-video"> 影片雙語字幕</label>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-epub"> 電子書翻譯</label>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-input"> 輸入框翻譯（Ctrl+Enter）</label>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-context"> 右鍵選單</label>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-shortcuts"> 啟用快捷鍵（Alt+Q 等）</label>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Engines ============ -->
+      <section id="section-engines" class="section">
+        <h2>翻譯引擎</h2>
+        <p class="section-desc">所有引擎皆可使用。DeepL、GPT、Claude、Gemini 等引擎需自行填入對應的 API Key。</p>
+
+        <div class="field-group">
+          <h3>預設引擎</h3>
+          <div class="field">
+            <label>主要引擎</label>
+            <select id="pref-default-engine"></select>
+          </div>
+          <div class="field">
+            <label>備用引擎（主要失敗時依序嘗試）</label>
+            <div id="fallback-engines" class="fallback-list"></div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>翻譯引擎管理</h3>
+          <p class="hint">新增、修改或刪除翻譯引擎，分別設定模型與每批段數。API Key 加密儲存於本機，僅隨翻譯請求傳送至對應服務。</p>
+          <div id="engine-key-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ Appearance ============ -->
+      <section id="section-appearance" class="section">
+        <h2>外觀樣式</h2>
+
+        <div class="field-group">
+          <h3>懸浮球</h3>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-show-pill"> 在網頁上顯示懸浮球（翻譯按鈕）</label>
+            <p class="hint">開啟後，新載入的網頁會在右下角顯示「譯」球，點擊即可切換翻譯。變更即時生效（已開啟的頁面下次載入套用）。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>翻譯顯示</h3>
+          <div class="field">
+            <label>顯示模式</label>
+            <select id="pref-display-mode">
+              <option value="inline">行內跟隨（推薦）</option>
+              <option value="side-by-side">上下對照</option>
+              <option value="replace">僅顯示譯文</option>
+              <option value="tooltip">懸停提示</option>
+            </select>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-show-original"> 同時顯示原文</label>
+            <p class="hint">取消勾選時，行內、上下對照與懸停模式一律以「僅顯示譯文」呈現。</p>
+          </div>
+          <div class="field">
+            <label>譯文字號：<span id="font-size-value">14</span>px</label>
+            <input type="range" id="pref-font-size" min="10" max="24" step="1">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>佈景主題</h3>
+          <div class="field">
+            <select id="pref-theme">
+              <option value="system">跟隨系統</option>
+              <option value="light">淺色</option>
+              <option value="dark">深色</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Manga ============ -->
+      <section id="section-manga" class="section">
+        <h2>漫畫翻譯</h2>
+        <p class="section-desc">自動找出漫畫圖片中直排與橫排的對白，辨識日文後交給你選定的翻譯引擎，再把繁體中文譯文放回原本對話框的位置。</p>
+
+        <div class="field-group">
+          <h3>文字辨識</h3>
+          <div class="field">
+            <label>一般圖片辨識語言（非漫畫模式）</label>
+            <select id="image-ocr-language">
+              <option value="eng">英文</option>
+              <option value="jpn+eng">日文橫排／英文</option>
+              <option value="jpn_vert">日文直排</option>
+              <option value="chi_tra+eng">繁體中文／英文</option>
+              <option value="chi_sim+eng">簡體中文／英文</option>
+              <option value="kor">韓文</option>
+            </select>
+            <p class="hint">框選圖片、自動翻譯頁面圖片時使用。漫畫模式固定以日文直排處理；Webtoon 模式使用這裡選的語言。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="manga-specialized-ocr"> 使用漫畫專用 OCR（CharSpot，非商用授權）</label>
+            <p class="hint">會特別針對對話框內的小字、直排日文與振假名處理，讀字順序與位置也更準確。未勾選或不適用漫畫圖片時，改用原本的 Tesseract 辨識。</p>
+          </div>
+          <div class="field">
+            <label>漫畫 OCR 模型</label>
+            <label class="radio-row"><input type="radio" name="manga-ocr-quality" value="fast"> 快速（Nano，約 7 MB）— 速度優先</label>
+            <label class="radio-row"><input type="radio" name="manga-ocr-quality" value="hybrid"> 混用（Nano 先讀，讀不出的字再用 Small 補）— 預設</label>
+            <label class="radio-row"><input type="radio" name="manga-ocr-quality" value="full"> 完整（Small，約 44 MB）— 小字與直排較準</label>
+            <p class="hint">首次使用會從 Hugging Face 下載模型並快取在本機；之後離線可用。模型權重為 CC BY-NC-SA 4.0，僅供非商業用途。</p>
+          </div>
+          <div class="field">
+            <label>預設啟動方式</label>
+            <select id="manga-auto-mode">
+              <option value="auto">自動翻譯可見的漫畫（建議）</option>
+              <option value="fast">自動翻譯 · 快速模式</option>
+              <option value="manual">手動框選對話框</option>
+            </select>
+            <p class="hint">「自動」會持續掃描頁面上可見的漫畫圖片，不需逐一框選；「快速」優先處理主要對話框，較小的字可能漏讀。</p>
+          </div>
+          <div class="field">
+            <label>日文漫畫閱讀方向</label>
+            <select id="manga-direction">
+              <option value="rtl">右到左（日本漫畫）</option>
+              <option value="ltr">左到右</option>
+              <option value="webtoon">Webtoon（直向長條・橫排，如 Naver）</option>
+            </select>
+            <p class="hint">側邊欄的漫畫按鈕會依照上面的設定啟動。在 Naver Webtoon（comic.naver.com）會自動切換：韓文 OCR＋直向長條模式，不需要改設定。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>效能與連續翻譯</h3>
+          <div class="field">
+            <label>Chrome 本機翻譯（日文 → 繁體中文）</label>
+            <button class="btn" type="button" id="manga-offline-toggle" disabled>啟用本機翻譯</button>
+            <p class="hint" id="manga-offline-status" role="status">先下載 Chrome 語言包。啟用後優先在本機翻譯；語言包不可用時改用原本的引擎。</p>
+            <label><input type="checkbox" id="manga-cloud-review" disabled> 先顯示本機初譯，再用原本的翻譯引擎重翻</label>
+            <p class="hint">開啟後會把整頁辨識出的文字送至所選引擎；失敗時保留本機初譯。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="manga-gpu"> 使用 GPU 加速文字偵測（WebGPU）</label>
+            <p class="hint">加速尋找文字位置。CharSpot 讀字仍使用多核心 CPU；GPU 暖機期間或未及時回傳時會自動用 CPU 偵測。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="manga-continuous"> 連續翻譯（翻到下一頁自動翻譯）</label>
+            <p class="hint">開啟後，換頁或點下一話時會自動重新開始翻譯，不用再按快捷鍵。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>譯文外觀</h3>
+          <div class="field">
+            <label>字型</label>
+            <select id="manga-font">
+              <option value="sans">黑體</option>
+              <option value="serif">明體</option>
+              <option value="kai">楷體</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>字級（10–72 px，0 = 依對話框自動）</label>
+            <input type="number" id="manga-font-size" min="0" max="72" step="1" value="0">
+            <p class="hint">直排原文會用直排顯示譯文。調整後已顯示的漫畫會立即套用新樣式。</p>
+          </div>
+          <div class="field">
+            <span class="hint">預覽</span>
+            <div class="manga-preview" id="manga-preview"><span>這樣看起來如何？</span></div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>模型狀態</h3>
+          <p class="hint">模型儲存在瀏覽器快取中，不會上傳任何圖片。只有辨識出的文字會送到你目前的翻譯引擎。</p>
+          <div id="manga-model-status" class="hint">檢查中…</div>
+          <div id="manga-acceleration" class="hint">檢查中…</div>
+          <div class="field-actions">
+            <button id="manga-clear-models" class="btn btn-danger">清除已下載的模型</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>使用方法</h3>
+          <ol class="steps">
+            <li>在這頁勾選「使用漫畫專用 OCR」，選好模型與譯文外觀。</li>
+            <li>打開漫畫頁面，從側邊欄按「自動翻譯日文漫畫」或「快速翻譯」。</li>
+            <li>圖片右上角的工具列可切換「查看原圖／顯示譯文」。</li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- ============ Glossary ============ -->
+      <section id="section-glossary" class="section">
+        <h2>術語表</h2>
+        <p class="section-desc">自訂術語確保專業名詞翻譯一致，數量無限制。</p>
+
+        <div class="field-group">
+          <div class="glossary-toolbar">
+            <select id="glossary-select"></select>
+            <button id="glossary-new" class="btn btn-secondary">新增術語表</button>
+            <button id="glossary-set-active" class="btn btn-primary">設為使用中</button>
+          </div>
+          <p class="hint" id="glossary-active-hint">目前未啟用任何術語表 — 所有翻譯不會套用術語。</p>
+          <table class="glossary-table">
+            <thead>
+              <tr>
+                <th>原文</th>
+                <th>譯文</th>
+                <th>大小寫敏感</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="glossary-entries"></tbody>
+          </table>
+          <button id="glossary-add-row" class="btn btn-secondary">＋ 新增術語</button>
+          <div class="field-actions">
+            <button id="glossary-import" class="btn btn-secondary">匯入 CSV</button>
+            <button id="glossary-export" class="btn btn-secondary">匯出 CSV</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Prompts ============ -->
+      <section id="section-prompts" class="section">
+        <h2>AI 提示詞</h2>
+        <p class="section-desc">為 GPT / Claude / Gemini 引擎自訂翻譯風格與指示。</p>
+
+        <div class="field-group" id="prompts-content">
+          <div class="field">
+            <label>AI 專家（快速套用領域提示詞）</label>
+            <select id="pref-ai-expert"></select>
+            <p class="hint" id="ai-expert-desc"></p>
+          </div>
+          <div class="field">
+            <label>系統提示詞（自訂，優先於 AI 專家）</label>
+            <textarea id="pref-custom-prompt" rows="4" placeholder="例如：你是電競領域的專業譯者，使用台灣常用術語…"></textarea>
+          </div>
+          <div class="preset-prompts">
+            <h4>快速範本</h4>
+            <button class="btn btn-secondary preset-btn" data-prompt="翻譯時保持原文的語氣與風格，包括幽默、諷刺等修辭。">保持語氣風格</button>
+            <button class="btn btn-secondary preset-btn" data-prompt="使用正式書面語，適合商業文件。">正式商業</button>
+            <button class="btn btn-secondary preset-btn" data-prompt="使用輕鬆口語化表達，像聊天一樣自然。">輕鬆口語</button>
+            <button class="btn btn-secondary preset-btn" data-prompt="保留所有技術術語為英文原文，其餘內容翻譯。">技術術語保留</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ Domains ============ -->
+      <section id="section-domains" class="section">
+        <h2>網站規則</h2>
+
+        <div class="field-group">
+          <h3>排除網站（不翻譯）</h3>
+          <div class="domain-input-row">
+            <input type="text" id="domain-exclude-input" placeholder="例如：github.com 或 *.example.com">
+            <button id="domain-exclude-add" class="btn btn-secondary">加入</button>
+          </div>
+          <div id="domain-exclude-list" class="domain-list"></div>
+        </div>
+
+        <div class="field-group">
+          <h3>指定網站（自動翻譯）</h3>
+          <div class="domain-input-row">
+            <input type="text" id="domain-include-input" placeholder="例如：news.ycombinator.com">
+            <button id="domain-include-add" class="btn btn-secondary">加入</button>
+          </div>
+          <div id="domain-include-list" class="domain-list"></div>
+        </div>
+      </section>
+
+      <!-- ============ Data ============ -->
+      <section id="section-data" class="section">
+        <h2>資料管理</h2>
+
+        <div class="field-group">
+          <h3>匯出 / 匯入</h3>
+          <p class="hint">匯出包含偏好設定、術語表、歷史記錄（API Keys 不包含在內）。</p>
+          <div class="field-actions">
+            <button id="data-export" class="btn btn-secondary">匯出 JSON</button>
+            <button id="data-import" class="btn btn-secondary">匯入 JSON</button>
+            <input type="file" id="data-import-file" accept=".json" style="display:none;">
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>危險區域</h3>
+          <div class="field-actions">
+            <button id="data-clear-history" class="btn btn-danger">清除歷史記錄</button>
+            <button id="data-reset-all" class="btn btn-danger">重設所有設定</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ About ============ -->
+      <section id="section-about" class="section">
+        <h2>關於</h2>
+        <div class="field-group">
+          <p>翻譯小助手 v<span id="version"></span></p>
+          <p class="hint">雙語網頁翻譯 · PDF · 影片字幕 · 電子書 · 輸入框翻譯</p>
+          <p class="hint">本擴充功能完全離線運作，僅在翻譯時連線至你選擇的翻譯引擎 API。</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="index.js"></script>
+</body>
+</html>

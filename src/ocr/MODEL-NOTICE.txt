@@ -1,0 +1,12 @@
+Manga text detection model: Kiuyha/Manga-Bubble-YOLO, YOLO26-Nano ONNX.
+Model card declares Apache-2.0 and identifies Ultralytics YOLO26 as the base model.
+https://huggingface.co/Kiuyha/Manga-Bubble-YOLO/tree/fb646500455e8a8a3a807fd27b855c8e4fc63766
+SHA-256: b45c2e12cf0c3c1d2abfbbb9123c9f96f040f2ac36a0842382ecd9d859c851c7
+
+ONNX Runtime Web (MIT): https://github.com/microsoft/onnxruntime
+
+Optional Japanese manga recognizer: manga-ocr-charspot by muscgab.
+The extension downloads the pinned weights only when the user enables the recognizer.
+Code: Apache-2.0. Model weights: CC BY-NC-SA 4.0 (non-commercial use).
+https://huggingface.co/muscgab/manga-ocr-charspot-nano/tree/978dc91bde3bcb36eed3cf2de679d607d1d0f30b
+https://huggingface.co/muscgab/manga-ocr-charspot-small/tree/72ca29202673880ca9c67b1c02c107535be4472b

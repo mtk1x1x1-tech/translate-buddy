@@ -1,0 +1,30 @@
+{
+  "name": "translation-helper",
+  "version": "1.5.16",
+  "description": "翻譯小助手 - Bilingual webpage translation extension with PDF, subtitles, EPUB and glossaries",
+  "type": "module",
+  "main": "dist/background.js",
+  "scripts": {
+    "dev": "node build.js --watch",
+    "build": "node build.js --production",
+    "build:dev": "node build.js",
+    "test": "node build.js --production && node tests/security.test.cjs && node tests/dom-consistency.mjs && node tests/deepl.test.cjs && node tests/index-alignment.test.cjs && node tests/marker-preservation.test.cjs && node tests/feature-flags.test.cjs && node --test tests/image.test.cjs && node tests/e2e.mjs",
+    "verify:audit": "node verify-audit-fixes.cjs",
+    "typecheck": "tsc --noEmit",
+    "test:fast": "node tests/security.test.cjs && node tests/dom-consistency.mjs",
+    "test:speed": "node tests/google-client.mjs && node tests/translation-speed.mjs",
+    "test:engines": "node tests/engine-manager.mjs && node tests/deepl.test.cjs && node tests/index-alignment.test.cjs && node tests/marker-preservation.test.cjs"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.268",
+    "esbuild": "^0.21.0",
+    "puppeteer": "^25.18.1",
+    "typescript": "^5.4.0"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1",
+    "pdfjs-dist": "3.11.174",
+    "tesseract.js": "7.0.0"
+  },
+  "private": true
+}
