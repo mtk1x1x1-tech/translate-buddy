@@ -1,4 +1,4 @@
-# 翻譯小助手 (Translation Helper)
+# 翻譯小助手 (Translate Buddy)
 
 Chrome MV3 雙語翻譯擴充功能。**所有功能免費開放，無付費牆。**
 
