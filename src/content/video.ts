@@ -70,8 +70,12 @@ function destroyLocalTranslator(): void {
 
 // ============ KTV 歌詞效果 ============
 
+/** playerResponse.microformat 的影片分類（timedtext 抓取時順帶快取）。 */
+let ytVideoCategory = '';
+
 /** YouTube marks music videos with genre="Music"; titles catch the rest. */
 function isSongVideo(): boolean {
+  if (ytVideoCategory && /music/i.test(ytVideoCategory)) return true;
   const genre = document.querySelector('meta[itemprop="genre"]')?.getAttribute('content') ?? '';
   if (/music/i.test(genre)) return true;
   const title = document.querySelector('h1.ytd-watch-metadata yt-formatted-string')
@@ -570,6 +574,8 @@ async function tryStartTimedCues(): Promise<boolean> {
   if (!run || run.platform !== 'youtube' || !run.video) return false;
   const fetched = await fetchYouTubeTimedCues(run.targetLang).catch(() => null);
   if (!fetched || subtitleState !== run) return false;
+  ytVideoCategory = fetched.category || ytVideoCategory;
+  applyKaraokeState();
   const filterOn = videoPreferences.videoFilterSoundTags !== false;
   const cues = fetched.cues
     .map(cue => {
@@ -629,7 +635,9 @@ function timedTick(): void {
   run.timedIndex = index;
   const cue = cues[index];
   run.currentText = cue.text;
-  const cached = findCachedTranslation(cue.text);
+  // 原生字幕就是目標語言 → 原文即譯文，KTV 立即可用，不必等引擎。
+  const sameLang = timedCueIsTargetLanguage(run);
+  const cached = sameLang ? cue.text : findCachedTranslation(cue.text);
   if (cached !== undefined) {
     fillCueTranslation(run.cues[index].id, cached);
     updateOverlay(cue.text, cached);
@@ -637,6 +645,13 @@ function timedTick(): void {
     updateOverlay(cue.text, null);
   }
   void timedPrefetch();
+}
+
+/** 字幕語言與目標語言相同（例：原生中文字幕、目標 zh-TW）→ 不用翻譯。 */
+function timedCueIsTargetLanguage(run: SubtitleState): boolean {
+  const source = (run.sourceLang ?? '').split('-')[0];
+  const target = (run.targetLang ?? '').split('-')[0];
+  return !!source && source === target;
 }
 
 let timedPrefetchBusy = false;
@@ -651,11 +666,17 @@ async function timedPrefetch(): Promise<void> {
       if (subtitleState !== run || !run.translationEnabled) return;
       const now = run.video?.currentTime ?? 0;
       const horizon = now + 90;
+      const sameLang = timedCueIsTargetLanguage(run);
       const batch: Array<{ id: string; text: string; index: number }> = [];
       for (let index = 0; index < run.timedCues.length && batch.length < CUE_BATCH_SIZE; index++) {
         const cue = run.timedCues[index];
         if (cue.start > horizon) break;
         if (run.cues[index].isTranslated) continue;
+        if (sameLang) {
+          fillCueTranslation(run.cues[index].id, cue.text);
+          if (run.timedIndex === index) updateOverlay(cue.text, cue.text);
+          continue;
+        }
         if (batch.some(item => item.text === cue.text)) continue;
         batch.push({ id: String(index), text: cue.text, index });
       }
