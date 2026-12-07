@@ -1,6 +1,6 @@
 {
   "name": "translate-buddy",
-  "version": "1.6.20",
+  "version": "1.6.21",
   "description": "Free Chrome MV3 bilingual translation extension — web pages, PDF, video subtitles, EPUB, manga & Naver Webtoon, with on-device OCR. No paywall.",
   "type": "module",
   "main": "dist/background.js",
