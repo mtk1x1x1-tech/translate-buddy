@@ -44,8 +44,11 @@ function isTranslatableParagraph(el: Element): boolean {
   if (!['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'li'].includes(tag)) return false;
   // Never translate the extension's own panel (its <h4> matches the selector).
   if (el.closest('#it-epub-panel')) return false;
-  if (el.querySelector('.it-epub-translation')) return false;
-  if (el.getAttribute('data-it-epub-translated')) return false;
+  const state = el.getAttribute('data-it-epub-translated');
+  // 'error' paragraphs stay retryable: a network blip marks them failed and
+  // they must not be skipped forever. 'loading' is not (a pass is in flight)
+  // and 'true' never needs another request.
+  if (state && state !== 'error') return false;
 
   const text = el.textContent?.trim() ?? '';
   return text.length >= 10 && text.length <= 8000;
@@ -81,12 +84,16 @@ async function translateVisibleParagraphs(targetLang: LanguageCode): Promise<voi
   for (let i = 0; i < paragraphs.length; i += BATCH) {
     const batch = paragraphs.slice(i, i + BATCH);
 
-    // Mark loading
+    // Mark loading (reusing the span a previous failed pass left behind)
     batch.forEach(p => {
       p.setAttribute('data-it-epub-translated', 'loading');
-      const span = document.createElement('span');
+      let span = p.querySelector('.it-epub-translation') as HTMLElement | null;
+      if (!span) {
+        span = document.createElement('span');
+        p.appendChild(span);
+      }
       span.className = 'it-epub-translation it-loading';
-      p.appendChild(span);
+      span.textContent = '';
     });
 
     try {
@@ -200,8 +207,7 @@ function createEpubPanel(): HTMLElement {
       btn.removeAttribute('data-auto');
       btn.textContent = '自動翻譯（滾動時）';
       btn.style.background = '#10b981';
-      autoObserver?.disconnect();
-      autoObserver = null;
+      stopAutoTranslate();
     } else {
       btn.setAttribute('data-auto', 'on');
       btn.textContent = '停止自動翻譯';
@@ -214,26 +220,65 @@ function createEpubPanel(): HTMLElement {
 }
 
 let autoObserver: MutationObserver | null = null;
+let autoScrollWired = false;
+let autoRunning = false;
+let autoQueued = false;
+let autoTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * 捲動時自動翻譯的唯一入口。
+ *
+ * 舊版只監聽 MutationObserver：閱讀器若已把整章放進 DOM，單純往下捲不會
+ * 觸發任何事件，畫面內的段落就永遠沒譯文。現在 scroll/resize 也會驅動，
+ * 並用同一支計時器合併連續事件。
+ */
+function scheduleAutoTranslate(targetLang: LanguageCode): void {
+  clearTimeout(autoTimer);
+  autoTimer = setTimeout(() => { void runAutoTranslate(targetLang); }, 600);
+}
+
+async function runAutoTranslate(targetLang: LanguageCode): Promise<void> {
+  // 兩次掃描不可重疊：同一段可能被兩個 pass 同時挑到，重複 append 譯文。
+  if (autoRunning) {
+    autoQueued = true;
+    return;
+  }
+  autoRunning = true;
+  try {
+    await translateVisibleParagraphs(targetLang);
+  } finally {
+    autoRunning = false;
+    // 這次跑的時候又有新內容進來 → 再跑一次，不漏掉剛捲進畫面的段落。
+    if (autoQueued) {
+      autoQueued = false;
+      scheduleAutoTranslate(targetLang);
+    }
+  }
+}
 
 function startAutoTranslate(targetLang: LanguageCode): void {
-  autoObserver = new MutationObserver(
-    debounce(() => translateVisibleParagraphs(targetLang), 1500)
-  );
+  autoObserver?.disconnect();
+  autoObserver = new MutationObserver(() => scheduleAutoTranslate(targetLang));
   autoObserver.observe(document.body, { childList: true, subtree: true });
-  translateVisibleParagraphs(targetLang);
+  if (!autoScrollWired) {
+    autoScrollWired = true;
+    // capture: true so a reader that scrolls an inner container is caught too.
+    window.addEventListener('scroll', () => scheduleAutoTranslate(targetLang), { capture: true, passive: true });
+    window.addEventListener('resize', () => scheduleAutoTranslate(targetLang), { passive: true });
+  }
+  void runAutoTranslate(targetLang);
+}
+
+function stopAutoTranslate(): void {
+  autoObserver?.disconnect();
+  autoObserver = null;
+  clearTimeout(autoTimer);
+  autoQueued = false;
 }
 
 function updateStatus(text: string): void {
   const status = document.querySelector('.it-epub-status') as HTMLElement;
   if (status) status.textContent = text;
-}
-
-function debounce(fn: (...args: unknown[]) => void, waitMs: number): (...args: unknown[]) => void {
-  let timer: ReturnType<typeof setTimeout>;
-  return (...args: unknown[]) => {
-    clearTimeout(timer);
-    timer = setTimeout(() => fn(...args), waitMs);
-  };
 }
 
 // ============ Init ============
@@ -258,6 +303,7 @@ async function initEpub(): Promise<void> {
 onBooleanPreferenceChange('enableEpubTranslation', (enabled) => {
   epubFeatureEnabled = enabled;
   if (!enabled) {
+    stopAutoTranslate();
     document.getElementById('it-epub-fab')?.remove();
     epubState?.panel?.remove();
     if (epubState) epubState.panel = null;

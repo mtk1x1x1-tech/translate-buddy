@@ -18,6 +18,7 @@
       <button class="nav-item" data-section="engines">翻譯引擎</button>
       <button class="nav-item" data-section="appearance">外觀樣式</button>
       <button class="nav-item" data-section="manga">漫畫翻譯</button>
+      <button class="nav-item" data-section="video">影片字幕</button>
       <button class="nav-item" data-section="glossary">術語表</button>
       <button class="nav-item" data-section="prompts">AI 提示詞</button>
       <button class="nav-item" data-section="domains">網站規則</button>
@@ -83,9 +84,6 @@
             <label><input type="checkbox" id="pref-enable-pdf"> PDF 翻譯</label>
           </div>
           <div class="field field-checkbox">
-            <label><input type="checkbox" id="pref-enable-video"> 影片雙語字幕</label>
-          </div>
-          <div class="field field-checkbox">
             <label><input type="checkbox" id="pref-enable-epub"> 電子書翻譯</label>
           </div>
           <div class="field field-checkbox">
@@ -100,7 +98,190 @@
         </div>
       </section>
 
-      <!-- ============ Engines ============ -->
+      <!-- ============ Video subtitles ============ -->
+      <section id="section-video" class="section">
+        <h2>影片字幕</h2>
+        <p class="section-desc">設定影片字幕的自動開啟、顯示方式、翻譯來源與樣式，讓不同影片和會議場景下的字幕更符合你的閱讀習慣。</p>
+
+        <div class="field-group">
+          <h3>自動開啟</h3>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-auto"> 自動開啟雙語字幕翻譯</label>
+            <p class="hint">進入支援網站並偵測到字幕時自動開始翻譯。預設關閉，只在你按下翻譯圖示或側邊欄按鈕時才啟動。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-shortcut"> 顯示字幕設定快捷按鈕</label>
+            <p class="hint">滑鼠移到影片上時，在右上角顯示「翻譯小助手」圖示；點一下才開始翻譯。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-auto-youtube"> YouTube 自動開啟字幕翻譯</label>
+            <p class="hint">可覆蓋全域自動開啟策略；仍需要影片本身有可用字幕。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-auto-meeting"> 會議平台自動開啟雙語字幕</label>
+            <p class="hint">開啟後，Google Meet、Microsoft Teams、Zoom 網頁版會在偵測到字幕時自動翻譯。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>翻譯服務</h3>
+          <p class="hint">字幕翻譯可使用獨立服務，不影響網頁翻譯。</p>
+          <div class="field">
+            <label for="pref-video-cloud">目前翻譯服務</label>
+            <select id="pref-video-cloud"></select>
+          </div>
+          <div class="field">
+            <label for="pref-video-target">字幕目標語言</label>
+            <select id="pref-video-target"></select>
+          </div>
+          <div class="field-actions">
+            <button id="video-test-engine" class="btn" type="button">測試服務</button>
+            <output id="video-test-result" aria-live="polite"></output>
+          </div>
+          <p class="hint">引擎與 Key 沿用「翻譯引擎」設定。使用其他引擎前會詢問，不會自動切換服務。</p>
+        </div>
+
+        <div class="field-group">
+          <h3>字幕顯示</h3>
+          <p class="hint">調整雙語字幕的顯示方式，獲得更舒適的觀看體驗。</p>
+          <div class="field">
+            <label for="pref-video-display-mode">字幕顯示方式</label>
+            <select id="pref-video-display-mode">
+              <option value="bilingual">雙語字幕（保留原文並顯示譯文）</option>
+              <option value="translated">僅顯示譯文（隱藏原文）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pref-video-order">字幕顯示順序</label>
+            <select id="pref-video-order">
+              <option value="original-first">原文在上</option>
+              <option value="translated-first">譯文在上</option>
+            </select>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-hide-native"> 翻譯時隱藏網站原生字幕</label>
+            <p class="hint">避免平台字幕與雙語字幕重疊成兩層。原始字幕只是暫時隱藏，停止翻譯或取消勾選後會恢復。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-karaoke"> 歌詞 KTV 效果（逐字填色）</label>
+            <p class="hint">已唱到的歌詞會由左至右填色，像 KTV 一樣。播放器小圖示選單裡也可以即時開關。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-karaoke-detect"> 自動偵測歌曲影片才啟用 KTV 效果</label>
+            <p class="hint">依 YouTube 的影片分類（Music）與標題關鍵字（歌詞、MV、lyrics…）判斷；取消勾選則所有影片都套用。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-learning"> 開啟學習模式</label>
+            <p class="hint">隱藏譯文，滑鼠移到字幕上時才顯示，按需檢視翻譯。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>字幕來源</h3>
+          <p class="hint">設定字幕來源和環境音過濾，提升字幕品質。</p>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-human"> 優先使用人工字幕</label>
+            <p class="hint">當影片有目標語言的人工字幕時，優先直接使用該字幕（推薦）。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-filter-sound"> AI 字幕專注於對話內容</label>
+            <p class="hint">盡可能濾除辨識結果中的環境聲標註，例如：(呼嚕聲)、(打雷聲)、[音樂]。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-audio-capture"> 沒有字幕軌時允許擷取分頁音訊</label>
+            <p class="hint">先在這裡同意，點「翻譯小助手」就會直接開啟分頁音訊選擇，不再跳出確認視窗。Chrome 規定每次仍要親自挑選分頁並勾選「分享分頁音訊」，這一步無法預先授權；未勾選時仍會詢問，不會偷偷擷取。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>YouTube 專屬設定</h3>
+          <p class="hint">這些設定只影響 YouTube 字幕擷取與分段品質。</p>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-youtube"> 使用本擴充功能翻譯 YouTube 字幕</label>
+            <p class="hint">啟用後優先使用下方指定的翻譯服務；關閉時仍可手動啟動，但會沿用 YouTube 內建字幕顯示。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-youtube-segment"> 雙語字幕分句基礎最佳化</label>
+            <p class="hint">合併 YouTube 自動字幕的破碎片段，等句子完整後再翻譯。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-youtube-smart"> AI 智能分句（Beta）</label>
+            <p class="hint">沒有標點時，依時間與長度合併過短片段；搭配 AI 引擎時效果較好。</p>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>字幕樣式設定</h3>
+          <p class="hint">原文與譯文樣式各自獨立設定，不論顯示「雙語字幕」或「僅顯示譯文」都會保留，切換顯示方式時立即套用。僅部分網站可自訂（如 YouTube、X，以及自動適配的影片）。</p>
+          <div class="video-preview" id="video-style-preview">
+            <span class="vp-line vp-original">The most expensive mistake you can make is trying to save money by wasting time.</span>
+            <span class="vp-line vp-translated">你能犯的最昂貴的錯誤，就是試圖透過浪費時間來省錢。</span>
+          </div>
+          <p class="hint" id="video-style-note">預覽：雙語字幕。</p>
+          <div class="field video-style-controls">
+            <label>字體大小 <span id="video-font-size-value">1.0</span>x</label>
+            <input type="range" id="pref-video-font-size" min="0.8" max="2" step="0.1">
+          </div>
+          <div class="video-style-block">
+            <h4>原文樣式</h4>
+            <div class="video-style-controls">
+              <label>顏色 <input type="color" id="pref-video-original-color"></label>
+              <label>背景 <input type="color" id="pref-video-original-bg"></label>
+            </div>
+            <div class="video-style-controls">
+              <label>背景不透明度 <span id="video-original-bg-value">0</span>%</label>
+              <input type="range" id="pref-video-original-bg-opacity" min="0" max="100" step="5">
+            </div>
+          </div>
+          <div class="video-style-block">
+            <h4>譯文樣式</h4>
+            <div class="video-style-controls">
+              <label>顏色 <input type="color" id="pref-video-translated-color"></label>
+              <label>背景 <input type="color" id="pref-video-translated-bg"></label>
+            </div>
+            <div class="video-style-controls">
+              <label>背景不透明度 <span id="video-translated-bg-value">85</span>%</label>
+              <input type="range" id="pref-video-translated-bg-opacity" min="0" max="100" step="5">
+            </div>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>支援範圍</h3>
+          <div class="field">
+            <label>已支援的影片網站</label>
+            <p class="video-sites">YouTube、Netflix、Bilibili、Vimeo、X（Twitter）、Google Meet、Microsoft Teams、Zoom 網頁版，以及任何提供 HTML5 字幕軌的影片。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-video-adapt"> 自動適配字幕（Beta）</label>
+            <p class="hint">在尚未支援的網站也能使用翻譯圖示；開啟後偵測到字幕時會自動開始翻譯，沒有字幕軌時仍會先詢問才擷取聲音。</p>
+          </div>
+          <div class="field-actions">
+            <button id="video-supported-sites" class="btn" type="button">檢視網站</button>
+            <output id="video-supported-result" aria-live="polite"></output>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <h3>高階與故障處理</h3>
+          <p class="hint">較少使用、網站專用或風險較高的設定集中在此，避免干擾一般使用者。</p>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-enable-video"> 啟用影片字幕翻譯</label>
+            <p class="hint">故障排查時取消勾選；會停用影片字幕翻譯與所有快捷入口。</p>
+          </div>
+        </div>
+
+        <div class="field-group" id="video-language-packs">
+          <h3>Chrome 本機翻譯語言包</h3>
+          <p>本頁可確認已就緒：<span id="video-pack-list">查詢中…</span></p>
+          <label>來源語言 <select id="video-pack-source"></select></label>
+          <label>目標語言 <select id="video-pack-target"></select></label>
+          <button id="video-pack-add" type="button">新增語言包</button>
+          <output id="video-pack-status" aria-live="polite"></output>
+          <p class="hint">Chrome 可能隱藏其他網站下載的語言包。完整清單與實際刪除請使用 Chrome 管理頁。</p>
+          <button id="video-pack-manage" type="button">查看全部／刪除語言包</button>
+        </div>
+      </section>
       <section id="section-engines" class="section">
         <h2>翻譯引擎</h2>
         <p class="section-desc">所有引擎皆可使用。DeepL、GPT、Claude、Gemini 等引擎需自行填入對應的 API Key。</p>

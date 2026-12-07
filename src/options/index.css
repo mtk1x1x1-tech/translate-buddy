@@ -186,6 +186,116 @@ textarea { resize: vertical; }
   margin-bottom: 12px;
 }
 
+/* ============ Video subtitle settings ============ */
+
+.video-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  padding: 18px 12px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(79, 70, 229, 0.35), transparent 55%),
+    linear-gradient(135deg, #111827, #1f2937 60%, #0b1120);
+  text-align: center;
+}
+
+.video-preview .vp-line {
+  display: block;
+  max-width: 95%;
+  line-height: 1.45;
+  font-family: system-ui, -apple-system, sans-serif;
+  border-radius: 6px;
+}
+
+.video-preview .vp-original {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+/* 「僅顯示譯文」時，原文仍留在預覽裡（淡化＋虛線），方便調整它的樣式 */
+.video-preview .vp-original.vp-muted {
+  opacity: 0.45;
+  outline: 1px dashed rgba(255, 255, 255, 0.55);
+  outline-offset: 3px;
+}
+
+.video-style-block {
+  margin-bottom: 14px;
+}
+
+.video-style-block h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.video-preview .vp-translated {
+  color: #fff;
+  background: #4f46e5;
+  padding: 3px 10px;
+}
+
+.video-style-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px 18px;
+  align-items: center;
+}
+
+.video-style-controls > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.video-style-controls input[type="color"] {
+  width: 36px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.video-style-controls input[type="range"] {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: none;
+}
+
+.video-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.video-sites {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+  margin: 0;
+}
+
+#video-test-result,
+#video-supported-result {
+  font-size: 12px;
+  color: var(--text-secondary);
+  align-self: center;
+  max-width: 320px;
+  word-break: break-word;
+}
+
 .field-actions {
   display: flex;
   gap: 10px;

@@ -8,6 +8,8 @@ import type { LanguageCode, EngineId, UserPreferences, Glossary } from '../share
 import { SUPPORTED_LANGUAGES, DEFAULT_PREFERENCES, AI_EXPERTS } from '../shared/types';
 import { escapeHtml } from '../shared/utils';
 import { availableEngines } from '../shared/engine-settings';
+import { backgroundWithOpacity } from '../shared/subtitle';
+import { setupVideoPacks } from './video-packs';
 import { renderEngineManager } from './engine-manager';
 import {
   IMAGE_SETTINGS_KEYS, MANGA_FONTS, mangaSettings, mangaTypography,
@@ -65,6 +67,7 @@ async function init(): Promise<void> {
   loadPreferenceValues();
   buildGlossaryUI();
   bindEvents();
+  setupVideoPacks();
   void loadMangaSettings();
 }
 
@@ -106,18 +109,32 @@ function buildLanguageSelects(): void {
   auto.value = 'auto';
   auto.textContent = '自動偵測';
   sourceSelect.insertBefore(auto, sourceSelect.firstChild);
+
+  // Video subtitles default to the page target language; an explicit value
+  // lets the video flow use a different language than the page.
+  const videoTarget = $<HTMLSelectElement>('pref-video-target');
+  videoTarget.replaceChildren(new Option('沿用網頁翻譯目標語言', ''));
+  for (const lang of SUPPORTED_LANGUAGES) {
+    if (lang.code === 'auto') continue;
+    videoTarget.append(new Option(`${lang.flag ?? ''} ${lang.nativeName}`, lang.code));
+  }
 }
 
 function buildEngineSelects(): void {
   const engineSelect = $<HTMLSelectElement>('pref-default-engine');
   engineSelect.replaceChildren();
+  const video = $<HTMLSelectElement>('pref-video-cloud');
+  video.replaceChildren(new Option('免費・Chrome 本機翻譯', 'local'));
 
   for (const engine of availableEngines(prefs)) {
     const opt = document.createElement('option');
     opt.value = engine.id;
     opt.textContent = engine.displayName;
     engineSelect.appendChild(opt);
+    video.append(new Option(engine.displayName, engine.id));
   }
+  video.value = prefs.videoEngine ?? (prefs.videoUseOpenAI ? 'openai' : 'local');
+  if (!video.value) video.value = 'local';
 
   // Fallback checkboxes
   const fallbackDiv = $('fallback-engines');
@@ -142,6 +159,106 @@ function buildEngineKeyList(): void {
     buildEngineSelects();
     buildEngineKeyList();
   }, toast);
+}
+
+// ============ Video subtitle helpers ============
+
+function videoTestTarget(): LanguageCode {
+  return ($<HTMLSelectElement>('pref-video-target').value || prefs.targetLanguage || 'zh-TW') as LanguageCode;
+}
+
+/** Mirrors Chrome's own naming: zh-TW is served by the zh-Hant pack. */
+function chromeTarget(language: LanguageCode): string {
+  if (language === 'zh-TW') return 'zh-Hant';
+  if (language === 'zh-CN') return 'zh-Hans';
+  return language;
+}
+
+/**
+ * Paints the options preview with the exact values the content script uses, so
+ * the user can judge contrast without starting a video.
+ */
+function updateVideoPreview(): void {
+  const preview = $('video-style-preview');
+  if (!preview) return;
+  const original = preview.querySelector<HTMLElement>('.vp-original');
+  const translated = preview.querySelector<HTMLElement>('.vp-translated');
+  if (!original || !translated) return;
+
+  const scale = Number($<HTMLInputElement>('pref-video-font-size').value) || 1;
+  const originalOpacity = Number($<HTMLInputElement>('pref-video-original-bg-opacity').value);
+  const translatedOpacity = Number($<HTMLInputElement>('pref-video-translated-bg-opacity').value);
+  const order = $<HTMLSelectElement>('pref-video-order').value;
+  const mode = $<HTMLSelectElement>('pref-video-display-mode').value;
+
+  $('video-font-size-value').textContent = scale.toFixed(1);
+  $('video-original-bg-value').textContent = String(originalOpacity);
+  $('video-translated-bg-value').textContent = String(translatedOpacity);
+  const originalBg = backgroundWithOpacity($<HTMLInputElement>('pref-video-original-bg').value, originalOpacity);
+  const translatedBg = backgroundWithOpacity($<HTMLInputElement>('pref-video-translated-bg').value, translatedOpacity);
+  original.style.fontSize = `${1.1 * scale}em`;
+  translated.style.fontSize = `${1 * scale}em`;
+  original.style.color = $<HTMLInputElement>('pref-video-original-color').value;
+  original.style.background = originalBg;
+  original.style.padding = originalBg === 'transparent' ? '0' : '2px 10px';
+  translated.style.color = $<HTMLInputElement>('pref-video-translated-color').value;
+  translated.style.background = translatedBg;
+  translated.style.padding = translatedBg === 'transparent' ? '0' : '3px 10px';
+  translated.style.textShadow = translatedBg === 'transparent' ? '0 1px 3px rgba(0,0,0,.85)' : 'none';
+  original.style.order = order === 'translated-first' ? '2' : '1';
+  translated.style.order = order === 'translated-first' ? '1' : '2';
+
+  // Both styles are always editable. In "只顯示譯文" the original line stays
+  // in the preview, dimmed and outlined, so its colour/background can still be
+  // judged — the real overlay hides it but keeps the saved values.
+  const translatedOnly = mode === 'translated';
+  original.classList.toggle('vp-muted', translatedOnly);
+  const note = $('video-style-note');
+  if (note) {
+    note.textContent = translatedOnly
+      ? '預覽：僅顯示譯文（原文以虛線呈現，實際播放時隱藏；原文樣式仍會保留，切回雙語立即套用）。'
+      : `預覽：雙語字幕（${order === 'translated-first' ? '譯文在上、原文在下' : '原文在上、譯文在下'}）。`;
+  }
+}
+
+async function testVideoEngine(): Promise<void> {
+  const result = $('video-test-result');
+  const engine = $<HTMLSelectElement>('pref-video-cloud').value as UserPreferences['videoEngine'];
+  const target = videoTestTarget();
+  result.textContent = '測試中…';
+  try {
+    if (engine === 'local') {
+      const api = (globalThis as typeof globalThis & { Translator?: {
+        availability(pair: { sourceLanguage: string; targetLanguage: string }): Promise<string>;
+        create(pair: { sourceLanguage: string; targetLanguage: string }): Promise<{
+          translate(text: string): Promise<string>; destroy(): void;
+        }>;
+      } }).Translator;
+      if (!api) throw new Error('此 Chrome 未提供 Translator API');
+      const pair = { sourceLanguage: 'en', targetLanguage: chromeTarget(target) };
+      const state = await api.availability(pair);
+      if (state === 'unavailable') throw new Error('本機不支援 en → ' + target);
+      const translator = await api.create(pair);
+      const translated = await translator.translate('This is a subtitle translation test.');
+      translator.destroy();
+      result.textContent = `✓ ${translated}`;
+      return;
+    }
+    const data = await send<{ translations: Array<{ translated: string }> }>('TRANSLATE_SUBTITLES', {
+      cues: [{ id: 'test', text: 'This is a subtitle translation test.' }],
+      targetLang: target,
+      engine,
+      selectedEngineOnly: true,
+    });
+    result.textContent = `✓ ${data.translations[0]?.translated ?? ''}`;
+  } catch (error) {
+    result.textContent = `✗ ${(error as Error).message}`;
+  }
+}
+
+function showSupportedSites(): void {
+  $('video-supported-result').textContent =
+    'YouTube、Netflix、Bilibili、Vimeo、X、Google Meet、Microsoft Teams、Zoom 網頁版；其他網站需開啟「自動適配字幕」。';
 }
 
 function buildDomainLists(): void {
@@ -180,6 +297,38 @@ function loadPreferenceValues(): void {
   $<HTMLInputElement>('pref-ai-context').checked = prefs.aiContext === true;
   $<HTMLInputElement>('pref-enable-pdf').checked = prefs.enablePdfTranslation;
   $<HTMLInputElement>('pref-enable-video').checked = prefs.enableVideoSubtitles;
+  $<HTMLSelectElement>('pref-video-target').value = prefs.videoTargetLanguage || '';
+  $<HTMLInputElement>('pref-video-auto').checked = prefs.videoAutoEnable === true;
+  $<HTMLInputElement>('pref-video-shortcut').checked = prefs.videoShowShortcut !== false;
+  $<HTMLInputElement>('pref-video-auto-youtube').checked = prefs.videoAutoYouTube === true;
+  $<HTMLInputElement>('pref-video-auto-meeting').checked = prefs.videoAutoMeeting === true;
+  $<HTMLInputElement>('pref-video-adapt').checked = prefs.videoAutoAdapt === true;
+  $<HTMLSelectElement>('pref-video-display-mode').value = prefs.videoDisplayMode ?? 'bilingual';
+  $<HTMLSelectElement>('pref-video-order').value = prefs.videoOrder ?? 'original-first';
+  $<HTMLInputElement>('pref-video-learning').checked = prefs.videoLearningMode === true;
+  $<HTMLInputElement>('pref-video-hide-native').checked = prefs.videoHideNativeCaptions !== false;
+  $<HTMLInputElement>('pref-video-karaoke').checked = prefs.videoKaraokeEffect !== false;
+  $<HTMLInputElement>('pref-video-karaoke-detect').checked = prefs.videoKaraokeAutoDetect !== false;
+  $<HTMLInputElement>('pref-video-human').checked = prefs.videoPreferHumanCaptions !== false;
+  $<HTMLInputElement>('pref-video-filter-sound').checked = prefs.videoFilterSoundTags !== false;
+  $<HTMLInputElement>('pref-video-audio-capture').checked = prefs.videoAllowAudioCapture === true;
+  $<HTMLInputElement>('pref-video-youtube').checked = prefs.videoYouTubeTranslate !== false;
+  $<HTMLInputElement>('pref-video-youtube-segment').checked = prefs.videoYouTubeSegment !== false;
+  $<HTMLInputElement>('pref-video-youtube-smart').checked = prefs.videoYouTubeSmartSegment === true;
+  const videoFontSize = prefs.videoFontSize ?? 1;
+  $<HTMLInputElement>('pref-video-font-size').value = String(videoFontSize);
+  $('video-font-size-value').textContent = videoFontSize.toFixed(1);
+  $<HTMLInputElement>('pref-video-original-color').value = prefs.videoOriginalColor ?? '#ffffff';
+  $<HTMLInputElement>('pref-video-translated-color').value = prefs.videoTranslatedColor ?? '#ffffff';
+  const translatedBg = prefs.videoTranslatedBg ?? '#4f46e5';
+  $<HTMLInputElement>('pref-video-translated-bg').value = translatedBg === 'transparent' ? '#4f46e5' : translatedBg;
+  $<HTMLInputElement>('pref-video-translated-bg-opacity').value = String(
+    prefs.videoTranslatedBgOpacity ?? (translatedBg === 'transparent' ? 0 : 85));
+  const originalBg = prefs.videoOriginalBg ?? 'transparent';
+  $<HTMLInputElement>('pref-video-original-bg').value = originalBg === 'transparent' ? '#000000' : originalBg;
+  $<HTMLInputElement>('pref-video-original-bg-opacity').value = String(
+    prefs.videoOriginalBgOpacity ?? (originalBg === 'transparent' ? 0 : 100));
+  updateVideoPreview();
   $<HTMLInputElement>('pref-enable-epub').checked = prefs.enableEpubTranslation;
   $<HTMLInputElement>('pref-enable-input').checked = prefs.enableInputTranslation;
   $<HTMLInputElement>('pref-enable-context').checked = prefs.enableContextMenu;
@@ -470,11 +619,11 @@ function bindEvents(): void {
   document.querySelectorAll('input, select, textarea').forEach(el => {
     if (el.closest('.engine-key-item') || el.closest('.glossary-table') ||
         el.closest('.domain-input-row') || el.closest('.auth-box') ||
-        el.closest('#section-manga') ||
+        el.closest('#section-manga, #video-language-packs') ||
         el.id === 'data-import-file') return;
     el.addEventListener('change', savePreferences);
     el.addEventListener('input', (e) => {
-      if ((e.target as HTMLInputElement).type === 'range') {
+      if ((e.target as HTMLInputElement).id === 'pref-font-size') {
         $('font-size-value').textContent = (e.target as HTMLInputElement).value;
       }
     });
@@ -519,6 +668,17 @@ function bindEvents(): void {
       savePreferences();
     });
   });
+
+  // Video subtitle preview + engine test
+  for (const id of [
+    'pref-video-font-size', 'pref-video-original-color', 'pref-video-original-bg',
+    'pref-video-original-bg-opacity', 'pref-video-translated-color', 'pref-video-translated-bg',
+    'pref-video-translated-bg-opacity',
+  ]) $(id).addEventListener('input', updateVideoPreview);
+  $('pref-video-order').addEventListener('change', updateVideoPreview);
+  $('pref-video-display-mode').addEventListener('change', updateVideoPreview);
+  $('video-test-engine').addEventListener('click', () => void testVideoEngine());
+  $('video-supported-sites').addEventListener('click', showSupportedSites);
 
   // Shortcuts
   buildShortcutList();
@@ -568,6 +728,33 @@ async function savePreferences(): Promise<void> {
     aiContext: $<HTMLInputElement>('pref-ai-context').checked,
     enablePdfTranslation: $<HTMLInputElement>('pref-enable-pdf').checked,
     enableVideoSubtitles: $<HTMLInputElement>('pref-enable-video').checked,
+    videoTargetLanguage: $<HTMLSelectElement>('pref-video-target').value as UserPreferences['videoTargetLanguage'],
+    videoUseOpenAI: $<HTMLSelectElement>('pref-video-cloud').value === 'openai',
+    videoEngine: $<HTMLSelectElement>('pref-video-cloud').value as UserPreferences['videoEngine'],
+    videoAutoEnable: $<HTMLInputElement>('pref-video-auto').checked,
+    videoShowShortcut: $<HTMLInputElement>('pref-video-shortcut').checked,
+    videoAutoYouTube: $<HTMLInputElement>('pref-video-auto-youtube').checked,
+    videoAutoMeeting: $<HTMLInputElement>('pref-video-auto-meeting').checked,
+    videoAutoAdapt: $<HTMLInputElement>('pref-video-adapt').checked,
+    videoDisplayMode: $<HTMLSelectElement>('pref-video-display-mode').value as NonNullable<UserPreferences['videoDisplayMode']>,
+    videoOrder: $<HTMLSelectElement>('pref-video-order').value as NonNullable<UserPreferences['videoOrder']>,
+    videoLearningMode: $<HTMLInputElement>('pref-video-learning').checked,
+    videoHideNativeCaptions: $<HTMLInputElement>('pref-video-hide-native').checked,
+    videoKaraokeEffect: $<HTMLInputElement>('pref-video-karaoke').checked,
+    videoKaraokeAutoDetect: $<HTMLInputElement>('pref-video-karaoke-detect').checked,
+    videoPreferHumanCaptions: $<HTMLInputElement>('pref-video-human').checked,
+    videoFilterSoundTags: $<HTMLInputElement>('pref-video-filter-sound').checked,
+    videoAllowAudioCapture: $<HTMLInputElement>('pref-video-audio-capture').checked,
+    videoYouTubeTranslate: $<HTMLInputElement>('pref-video-youtube').checked,
+    videoYouTubeSegment: $<HTMLInputElement>('pref-video-youtube-segment').checked,
+    videoYouTubeSmartSegment: $<HTMLInputElement>('pref-video-youtube-smart').checked,
+    videoFontSize: Number($<HTMLInputElement>('pref-video-font-size').value) || 1,
+    videoOriginalColor: $<HTMLInputElement>('pref-video-original-color').value,
+    videoOriginalBg: $<HTMLInputElement>('pref-video-original-bg').value,
+    videoOriginalBgOpacity: Number($<HTMLInputElement>('pref-video-original-bg-opacity').value),
+    videoTranslatedColor: $<HTMLInputElement>('pref-video-translated-color').value,
+    videoTranslatedBg: $<HTMLInputElement>('pref-video-translated-bg').value,
+    videoTranslatedBgOpacity: Number($<HTMLInputElement>('pref-video-translated-bg-opacity').value),
     enableEpubTranslation: $<HTMLInputElement>('pref-enable-epub').checked,
     enableInputTranslation: $<HTMLInputElement>('pref-enable-input').checked,
     enableContextMenu: $<HTMLInputElement>('pref-enable-context').checked,

@@ -1,6 +1,6 @@
 {
   "name": "translate-buddy",
-  "version": "1.5.16",
+  "version": "1.6.18",
   "description": "Free Chrome MV3 bilingual translation extension — web pages, PDF, video subtitles, EPUB, manga & Naver Webtoon, with on-device OCR. No paywall.",
   "type": "module",
   "main": "dist/background.js",
@@ -13,7 +13,7 @@
     "dev": "node build.js --watch",
     "build": "node build.js --production",
     "build:dev": "node build.js",
-    "test": "node build.js --production && node tests/security.test.cjs && node tests/dom-consistency.mjs && node tests/deepl.test.cjs && node tests/index-alignment.test.cjs && node tests/marker-preservation.test.cjs && node tests/feature-flags.test.cjs && node --test tests/image.test.cjs && node tests/e2e.mjs",
+    "test": "node build.js --production && node test-pdfjs.cjs && node tests/subtitle-srt.test.cjs && node tests/security.test.cjs && node tests/dom-consistency.mjs && node tests/deepl.test.cjs && node tests/index-alignment.test.cjs && node tests/marker-preservation.test.cjs && node tests/feature-flags.test.cjs && node --test tests/image.test.cjs && node --test tests/video-shortcut.test.cjs && node tests/e2e.mjs",
     "verify:audit": "node verify-audit-fixes.cjs",
     "typecheck": "tsc --noEmit",
     "test:fast": "node tests/security.test.cjs && node tests/dom-consistency.mjs",
@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "onnxruntime-web": "1.31.1",
-    "pdfjs-dist": "3.11.174",
+    "pdfjs-dist": "6.5.438",
     "tesseract.js": "7.0.0"
   },
   "private": true

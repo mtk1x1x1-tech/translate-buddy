@@ -63,7 +63,8 @@ async function extractPdfText(): Promise<{ segments: PdfSegment[]; totalPages: n
   const pdfUrl = getPdfUrl();
   if (!pdfUrl) throw new Error('No PDF URL found');
 
-  const doc = await pdfjs.getDocument(pdfUrl).promise;
+  // pdf.js 4+ dropped the bare-string argument; it needs an options object.
+  const doc = await pdfjs.getDocument({ url: pdfUrl }).promise;
   const segments: PdfSegment[] = [];
 
   for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
@@ -121,46 +122,42 @@ function groupIntoLines(items: Array<{ str: string; transform: number[]; height:
   return lines.sort((a, b) => b.y - a.y); // PDF Y axis is inverted
 }
 
-let pdfJsInstance: any = null;
+let pdfJsPromise: Promise<any> | undefined;
 
-async function loadPdfJs(): Promise<any> {
-  if (pdfJsInstance) return pdfJsInstance;
-
-  try {
-    // Try to load bundled pdf.js from extension (v3.11.174 legacy UMD build)
-    const src = chrome.runtime.getURL('assets/pdf/pdf.min.js');
-    await injectScript(src);
-    await sleep(100);
-
-    // Load worker
-    pdfJsInstance = (window as any).pdfjsLib;
-    if (pdfJsInstance) {
-      pdfJsInstance.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('assets/pdf/pdf.worker.min.js');
-    }
-    return pdfJsInstance;
-  } catch (error) {
-    console.error('[IT-PDF] Failed to load pdf.js:', error);
-    return null;
-  }
-}
-
-function injectScript(src: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = src;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${src}`));
-    (document.head || document.documentElement).appendChild(script);
-  });
+/**
+ * Loads pdf.js from the bundle (built from the `pdfjs-dist` dependency) and
+ * points it at the worker copied from that same package version.
+ *
+ * Two things this replaces: the old build copied `assets/pdf/*.js` by hand and
+ * never refreshed them, so the shipped copy sat on 3.11.174 — the version range
+ * of CVE-2024-4367 (arbitrary JS execution from a malicious PDF). It also
+ * injected a <script> into the host page, which any page CSP could block; the
+ * module is bundled into the content script instead, so only the worker file is
+ * exposed to the page.
+ */
+function loadPdfJs(): Promise<any> {
+  pdfJsPromise ??= import('pdfjs-dist')
+    .then(pdfjs => {
+      pdfjs.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL('assets/pdf/pdf.worker.min.mjs');
+      return pdfjs;
+    })
+    .catch((error: unknown) => {
+      pdfJsPromise = undefined;
+      console.error('[IT-PDF] Failed to load pdf.js:', error);
+      return null;
+    });
+  return pdfJsPromise;
 }
 
 function getPdfUrl(): string | null {
-  // Try various sources
-  if (window.location.href.endsWith('.pdf')) return window.location.href;
+  // A page served as HTML at a *.pdf URL (previewers, embed shells) is NOT the
+  // document: parsing that URL yields a parse error instead of text. The
+  // embedded document is the real PDF whenever there is one.
   const embed = document.querySelector('embed[type="application/pdf"]') as HTMLEmbedElement;
   if (embed?.src) return embed.src;
   const iframe = document.querySelector('iframe[src*=".pdf"]') as HTMLIFrameElement;
   if (iframe?.src) return iframe.src;
+  if (window.location.href.endsWith('.pdf')) return window.location.href;
   return null;
 }
 

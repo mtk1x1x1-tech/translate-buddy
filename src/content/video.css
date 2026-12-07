@@ -13,7 +13,25 @@
   text-align: center;
   font-family: system-ui, -apple-system, sans-serif;
   width: 90%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
+/* 譯文在上（設定頁「字幕顯示順序」） */
+.it-subtitle-overlay.it-translated-first .it-sub-translated { order: -1; }
+.it-subtitle-overlay.it-translated-first .it-sub-original { order: 1; }
+/* 僅顯示譯文 */
+.it-subtitle-overlay.it-translated-only .it-sub-original { display: none; }
+/* 翻譯暫時關閉時，原文一定要看得到 */
+.it-subtitle-overlay.it-translation-off .it-sub-original { display: block !important; }
+/* 學習模式：譯文先隱藏，滑鼠移到原文上才顯示 */
+.it-subtitle-overlay.it-learning { pointer-events: none; }
+.it-subtitle-overlay.it-learning .it-sub-original { pointer-events: auto; cursor: help; }
+.it-subtitle-overlay.it-learning .it-sub-translated {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.it-subtitle-overlay.it-learning .it-sub-original:hover ~ .it-sub-translated { opacity: 1; }
 .it-subtitle-overlay .it-sub-original {
   display: block;
   color: rgba(255, 255, 255, 0.92);
@@ -35,6 +53,23 @@
 }
 .it-subtitle-overlay .it-sub-translated.it-loading {
   opacity: 0.5;
+}
+/* 譯文背景設為透明：不加色塊，改用陰影維持可讀性 */
+.it-subtitle-overlay .it-sub-translated.it-clear-bg {
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+/* KTV 歌詞效果：灰底層 + 亮色填色層（clip-path 依播放時間推進） */
+.it-subtitle-overlay .it-ktv-fill { display: none; }
+.it-subtitle-overlay.it-karaoke .it-sub-original { position: relative; }
+.it-subtitle-overlay.it-karaoke .it-ktv-base { opacity: 0.38; }
+.it-subtitle-overlay.it-karaoke .it-ktv-fill {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
 /* Settings panel */
 .it-sub-settings {
