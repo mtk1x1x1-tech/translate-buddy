@@ -52,7 +52,7 @@ function extractBalancedJson(source: string, from: number): string | null {
 }
 
 /** 備援：頁面 DOM 裡的 `var ytInitialPlayerResponse = {...}` 直接 parse。 */
-function scrapeTracksFromScriptTags(): YtTrack[] {
+function scrapePlayerInfo(): { tracks: YtTrack[]; category: string } {
   for (const script of document.querySelectorAll('script')) {
     const text = script.textContent ?? '';
     const at = text.indexOf('ytInitialPlayerResponse');
@@ -64,20 +64,30 @@ function scrapeTracksFromScriptTags(): YtTrack[] {
     try {
       const parsed = JSON.parse(json) as {
         captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: YtTrack[] } };
+        microformat?: { playerMicroformatRenderer?: { category?: string } };
       };
-      return parsed.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [];
+      return {
+        tracks: parsed.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [],
+        category: parsed.microformat?.playerMicroformatRenderer?.category ?? '',
+      };
     } catch {
       // 換下一個 script 繼續試
     }
   }
-  return [];
+  return { tracks: [], category: '' };
+}
+
+export interface YtPlayerInfo {
+  tracks: YtTrack[];
+  /** playerResponse.microformat 的影片分類（"Music" …），歌曲判斷用 */
+  category: string;
 }
 
 /**
  * 主要來源：注入頁面世界的取值腳本。`movie_player.getPlayerResponse()` 在
  * SPA 切換影片後仍是「目前這支」的資料，比 DOM 裡的 script 標籤新。
  */
-function readTracksFromPageWorld(): Promise<YtTrack[]> {
+function readPlayerInfoFromPageWorld(): Promise<YtPlayerInfo> {
   return new Promise(resolve => {
     const marker = `it-tracks-${Math.random().toString(36).slice(2)}`;
     const holder = document.createElement('div');
@@ -88,7 +98,7 @@ function readTracksFromPageWorld(): Promise<YtTrack[]> {
     script.textContent = `(function(){
       var el = document.getElementById(${JSON.stringify(marker)});
       if (!el) return;
-      var tracks = [];
+      var tracks = [], category = "";
       try {
         var player = document.getElementById('movie_player');
         var pr = (player && typeof player.getPlayerResponse === 'function')
@@ -96,28 +106,35 @@ function readTracksFromPageWorld(): Promise<YtTrack[]> {
           : (window.ytInitialPlayerResponse || null);
         tracks = (pr && pr.captions && pr.captions.playerCaptionsTracklistRenderer
           && pr.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
+        category = (pr && pr.microformat && pr.microformat.playerMicroformatRenderer
+          && pr.microformat.playerMicroformatRenderer.category) || "";
       } catch (e) {}
-      el.dataset.tracks = JSON.stringify(tracks);
+      el.dataset.info = JSON.stringify({ t: tracks, c: category });
       el.remove();
     })();`;
     document.documentElement.appendChild(script);
     script.remove();
     window.setTimeout(() => {
-      let tracks: YtTrack[] = [];
+      let info: YtPlayerInfo = { tracks: [], category: '' };
       try {
-        tracks = JSON.parse(holder.getAttribute('data-tracks') || '[]') as YtTrack[];
+        const raw = JSON.parse(holder.getAttribute('data-info') || '{}') as {
+          t?: YtTrack[];
+          c?: string;
+        };
+        info = { tracks: raw.t ?? [], category: raw.c ?? '' };
       } catch {
-        tracks = [];
+        // 保持空值
       }
       holder.remove();
-      resolve(tracks);
+      resolve(info);
     }, 60);
   });
 }
 
-async function captionTracks(): Promise<YtTrack[]> {
-  const fromPage = await readTracksFromPageWorld().catch(() => [] as YtTrack[]);
-  return fromPage.length ? fromPage : scrapeTracksFromScriptTags();
+async function playerInfo(): Promise<YtPlayerInfo> {
+  const fromPage = await readPlayerInfoFromPageWorld().catch(() => null);
+  if (fromPage && fromPage.tracks.length) return fromPage;
+  return scrapePlayerInfo();
 }
 
 function normalizeLanguage(code: string | undefined): string {
@@ -184,9 +201,9 @@ function parseJson3(data: unknown): YtCue[] {
  */
 export async function fetchYouTubeTimedCues(
   targetLang: string,
-): Promise<{ lang: string; cues: YtCue[] } | null> {
-  const tracks = await captionTracks();
-  const track = pickTrack(tracks, targetLang);
+): Promise<{ lang: string; cues: YtCue[]; category: string } | null> {
+  const info = await playerInfo();
+  const track = pickTrack(info.tracks, targetLang);
   if (!track?.baseUrl) return null;
   const url = track.baseUrl.includes('fmt=')
     ? track.baseUrl
@@ -197,5 +214,9 @@ export async function fetchYouTubeTimedCues(
   if (!data) return null;
   const cues = parseJson3(data);
   if (!cues.length) return null;
-  return { lang: normalizeLanguage(track.languageCode) || 'en', cues };
+  return {
+    lang: normalizeLanguage(track.languageCode) || 'en',
+    cues,
+    category: info.category,
+  };
 }
