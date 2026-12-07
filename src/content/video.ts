@@ -611,12 +611,20 @@ function timedTick(): void {
   if (!run?.timedCues || !run.video) return;
   const now = run.video.currentTime;
   const cues = run.timedCues;
-  let index = run.timedIndex;
-  if (index >= cues.length || (index >= 0 && cues[index].end <= now)) {
-    index += 1;
-    while (index < cues.length && cues[index].end <= now) index += 1;
+  // 二分找「end > now 的第一個 cue」；其 start 仍大於 now 就是在空檔。
+  // （原本從 -1 起步的掃描永遠不會前進，任何影片都顯示不出來。）
+  let lo = 0;
+  let hi = cues.length - 1;
+  let index = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (cues[mid].end <= now) lo = mid + 1;
+    else {
+      index = mid;
+      hi = mid - 1;
+    }
   }
-  if (index < 0 || index >= cues.length || cues[index].start > now) return;
+  if (index === -1 || cues[index].start > now) return;
   if (index === run.timedIndex) return;
   run.timedIndex = index;
   const cue = cues[index];
