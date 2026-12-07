@@ -974,6 +974,26 @@ async function translateCueBatch(
       message = response.error?.message || '翻譯服務沒有回應';
       console.error('[IT-Video] Translation failed:', message);
     }
+    // 雲端整批失敗（限流／無回應）→ Chrome 本機翻譯兜底，別讓畫面停在「⋯」。
+    if (message && subtitleState === run) {
+      const translator = await getLocalTranslator(run.sourceLang || 'en', chromeTargetOf(run.targetLang));
+      if (translator) {
+        let recovered = false;
+        for (const index of pending) {
+          try {
+            const translated = await translator.translate(batch[index].text);
+            if (translated) {
+              results[index] = translated;
+              run.cache.set(cacheKeys[index], translated);
+              recovered = true;
+            }
+          } catch (error) {
+            console.warn('[IT-Video] local fallback failed:', error);
+          }
+        }
+        if (recovered) return { results, error: null };
+      }
+    }
     return { results, error: message };
   } catch (error) {
     console.error('[IT-Video] Translation failed:', error);
@@ -1720,7 +1740,7 @@ function initVideoPlatform(selectedVideo?: HTMLVideoElement, autoStart = false):
           videoTimers.push(window.setTimeout(() => {
             if (!videoFeatureEnabled || !subtitleState || subtitleState !== run) return;
             if (run.cues.length || adapter.captureCurrentSubtitle()) return;
-            updateOverlay('（偵測不到字幕）', '請開啟影片的 CC 字幕；完全沒有字幕的影片目前無法翻譯');
+            updateOverlay('（偵測不到字幕）', '請開啟影片的 CC 字幕；完全沒有字幕的影片，請用小圖示選單的「語音辨識字幕」');
           }, 8000));
 
           // Handle SPA navigation (YouTube)
@@ -1883,7 +1903,22 @@ function showVideoMenu(video: HTMLVideoElement): void {
   };
   label.append(karaoke, document.createTextNode('KTV 歌詞效果'));
 
-  menu.append(startBtn, label);
+  // 沒有字幕軌的影片（部分歌曲 MV）：擷取分頁音訊做本機辨識，跟 X 同一套。
+  const voiceBtn = document.createElement('button');
+  voiceBtn.type = 'button';
+  voiceBtn.textContent = '🎤 語音辨識字幕（擷取分頁音訊）';
+  voiceBtn.style.cssText = 'font:inherit;text-align:left;background:none;border:none;color:#fff;'
+    + 'cursor:pointer;padding:4px 8px;border-radius:6px';
+  voiceBtn.onclick = () => {
+    closeVideoMenu();
+    if (videoFeatureEnabled || xVideoRunning) disableVideoUi();
+    videoFeatureEnabled = true;
+    removeXControl = installXVideoControl(video, videoPreferences, running => {
+      xVideoRunning = running;
+    });
+  };
+
+  menu.append(startBtn, label, voiceBtn);
   document.body.appendChild(menu);
   const onOutside = (event: PointerEvent) => {
     if (!menu.contains(event.target as Node)) closeVideoMenu();
