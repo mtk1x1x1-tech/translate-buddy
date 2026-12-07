@@ -249,6 +249,50 @@ export interface UserPreferences {
   // Features
   enablePdfTranslation: boolean;
   enableVideoSubtitles: boolean;
+  videoTargetLanguage?: LanguageCode | '';
+  videoUseOpenAI?: boolean;
+  videoEngine?: EngineId | 'local';
+  /** 自動開啟：進入支援網站並偵測到字幕時直接開始翻譯（預設關閉） */
+  videoAutoEnable?: boolean;
+  /** 在影片右上角顯示「翻譯小助手」浮動圖示 */
+  videoShowShortcut?: boolean;
+  /** YouTube 專用：覆蓋全域自動開啟策略 */
+  videoAutoYouTube?: boolean;
+  /** 會議平台（Meet / Teams / Zoom 網頁版）自動開啟 */
+  videoAutoMeeting?: boolean;
+  /** 自動適配尚未支援網站的 HTML5 影片（Beta） */
+  videoAutoAdapt?: boolean;
+  videoDisplayMode?: 'bilingual' | 'translated';
+  videoOrder?: 'original-first' | 'translated-first';
+  /** 學習模式：先隱藏譯文，滑鼠移到字幕上才顯示 */
+  videoLearningMode?: boolean;
+  /** 有目標語言人工字幕時直接採用，不再呼叫翻譯 */
+  videoPreferHumanCaptions?: boolean;
+  /** 濾除 (音樂)、(笑聲) 等環境聲標註 */
+  videoFilterSoundTags?: boolean;
+  /** 事先同意：沒有字幕軌時擷取分頁音訊做本機辨識（省去每次的確認視窗） */
+  videoAllowAudioCapture?: boolean;
+  /** 翻譯字幕時隱藏網站原生字幕，避免兩層字幕重疊 */
+  videoHideNativeCaptions?: boolean;
+  /** 歌詞 KTV 效果：已唱到的字由左至右填色 */
+  videoKaraokeEffect?: boolean;
+  /** 只在偵測到歌曲影片時自動啟用 KTV 效果 */
+  videoKaraokeAutoDetect?: boolean;
+  /** YouTube：使用本擴充功能翻譯字幕（關閉則沿用平台內建字幕） */
+  videoYouTubeTranslate?: boolean;
+  /** YouTube：合併自動字幕的破碎片段，等句子完整再翻譯 */
+  videoYouTubeSegment?: boolean;
+  /** YouTube：沒有標點時依時間／長度合併過短片段（Beta） */
+  videoYouTubeSmartSegment?: boolean;
+  videoFontSize?: number;
+  videoOriginalColor?: string;
+  videoOriginalBg?: string;
+  /** 原文背景不透明度 0–100；0 = 完全透明（不畫色塊） */
+  videoOriginalBgOpacity?: number;
+  videoTranslatedColor?: string;
+  videoTranslatedBg?: string;
+  /** 譯文背景不透明度 0–100；0 = 完全透明（不畫色塊） */
+  videoTranslatedBgOpacity?: number;
   enableEpubTranslation: boolean;
   enableInputTranslation: boolean;
   enableContextMenu: boolean;
@@ -893,6 +937,33 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showPill: false,
   enablePdfTranslation: true,
   enableVideoSubtitles: true,
+  videoAutoEnable: false,
+  videoShowShortcut: true,
+  videoAutoYouTube: false,
+  videoAutoMeeting: false,
+  videoAutoAdapt: false,
+  videoTargetLanguage: '',
+  videoUseOpenAI: false,
+  videoEngine: 'local',
+  videoDisplayMode: 'bilingual',
+  videoOrder: 'original-first',
+  videoLearningMode: false,
+  videoPreferHumanCaptions: true,
+  videoFilterSoundTags: true,
+  videoAllowAudioCapture: false,
+  videoHideNativeCaptions: true,
+  videoKaraokeEffect: true,
+  videoKaraokeAutoDetect: true,
+  videoYouTubeTranslate: true,
+  videoYouTubeSegment: true,
+  videoYouTubeSmartSegment: false,
+  videoFontSize: 1,
+  videoOriginalColor: '#ffffff',
+  videoOriginalBg: 'transparent',
+  videoOriginalBgOpacity: 0,
+  videoTranslatedColor: '#ffffff',
+  videoTranslatedBg: '#4f46e5',
+  videoTranslatedBgOpacity: 85,
   enableEpubTranslation: true,
   enableInputTranslation: true,
   enableContextMenu: true,

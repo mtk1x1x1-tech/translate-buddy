@@ -69,6 +69,27 @@ const PDF_HTML = `<!DOCTYPE html>
 <html lang="en"><head><title>Doc</title></head>
 <body><p>PDF placeholder page.</p></body></html>`;
 
+// Real PDF viewer page: an HTML shell at a *.pdf URL whose <embed> points at
+// a genuine PDF file. This is the only realistic way the PDF content script can
+// run — Chrome's own viewer is an extension page we cannot match — and it
+// proves the bundled pdf.js can really parse a document (the version-pair
+// handshake and the cross-origin module worker both have to work).
+const PDF_VIEWER_HTML = `<!DOCTYPE html>
+<html lang="en"><head><title>Sample PDF</title></head>
+<body>
+<embed type="application/pdf" src="/files/sample.pdf" width="100%" height="400">
+</body></html>`;
+
+// Tall EPUB chapter: 10 paragraphs, only the first couple inside the viewport.
+// Auto-translate must pick the rest up as the reader scrolls — the old
+// MutationObserver-only version never fired on a purely scroll-driven reader.
+const EPUB_SCROLL_HTML = `<!DOCTYPE html>
+<html lang="en"><head><title>EPUB Scroll</title></head>
+<body><div class="epub-view" id="viewer">
+<h1>Chapter Two</h1>` + Array.from({ length: 10 }, (_, i) =>
+  `<p>Scroll chapter paragraph number ${String(i + 1).padStart(2, '0')} with unique content that has to be translated only after it is readable.</p>`
+).join('') + `</div></body></html>`;
+
 const FRAME_HTML = `<!DOCTYPE html>
 <html lang="en"><head><title>Frame</title></head>
 <body><p>Frame content for iframe injection testing.</p></body></html>`;
@@ -114,6 +135,9 @@ const NUM_HTML = `<!DOCTYPE html>
 </body></html>`;
 
 let retryEngineReady = false;
+// Filled in after Chrome launches: a real PDF produced by Chrome's print-to-PDF,
+// so the bundled pdf.js has to parse actual bytes (not a stub HTML page).
+let samplePdf = Buffer.alloc(0);
 const retryInputs = [];
 const server = http.createServer((req, res) => {
   if (req.url === '/retry-engine/v1/chat/completions') {
@@ -164,6 +188,20 @@ const server = http.createServer((req, res) => {
     });
     return;
   }
+  if (req.url === '/files/sample.pdf') {
+    if (!samplePdf.length) {
+      res.writeHead(503);
+      res.end('pdf not generated yet');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': samplePdf.length,
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(samplePdf);
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(
     req.url === '/frame' ? FRAME_HTML :
@@ -175,7 +213,9 @@ const server = http.createServer((req, res) => {
     req.url === '/restore' ? RESTORE_HTML :
     req.url === '/num' ? NUM_HTML :
     req.url === '/doc.pdf' ? PDF_HTML :
+    req.url === '/viewer.pdf' ? PDF_VIEWER_HTML :
     req.url === '/book.epub' ? EPUB_HTML :
+    req.url === '/scroll.epub' ? EPUB_SCROLL_HTML :
     TEST_HTML
   );
 });
@@ -258,6 +298,16 @@ const run = async () => {
   try {
     const { worker, extensionId } = await getServiceWorker(browser);
     console.log('extension loaded:', extensionId);
+
+    // Real PDF bytes: Chrome's own print-to-PDF output, so the bundled pdf.js
+    // must parse an actual document rather than a stub page.
+    const pdfSourcePage = await browser.newPage();
+    await pdfSourcePage.setContent(
+      '<h1>Pdfjs bundling check</h1><p>The bundled pdf.js must extract this sentence.</p>',
+      { waitUntil: 'load' }
+    );
+    samplePdf = await pdfSourcePage.pdf({ format: 'Letter' });
+    await pdfSourcePage.close();
 
     // Point the Google direct path at the local gtx mock + enable the pill —
     // deterministic pipeline tests, no live-Google rate-limit flakiness.
@@ -1027,6 +1077,117 @@ const run = async () => {
     }
     check('O. EPUB translates via SW-safe plain-text protocol', epubOk, epubDetail);
     await epubPage.close();
+
+    // ===== P: pdf.js 6 parses a REAL PDF (CVE-2024-4367 regression) =====
+    // The shipped copy was stuck on 3.11.174 (the affected range). The main
+    // module is now bundled and the worker copied from the same install, so
+    // this also proves the module-worker + API-version handshake works.
+    {
+      const pdfErrors = [];
+      const pdfPage = await browser.newPage();
+      captureErrors(pdfPage, pdfErrors);
+      let pdfOk = false;
+      let pdfDetail = '';
+      try {
+        await pdfPage.goto('http://127.0.0.1:18099/viewer.pdf', { waitUntil: 'load' });
+        await sleep(1200);
+        const hasFab = await pdfPage.$('#it-pdf-fab');
+        if (!hasFab) {
+          pdfDetail = 'PDF FAB missing (content script not injected)';
+        } else {
+          await pdfPage.click('#it-pdf-fab');
+          await sleep(300);
+          await pdfPage.evaluate(() => {
+            const btn = document.querySelector('.it-pdf-translate-btn');
+            if (btn instanceof HTMLElement) btn.click();
+          });
+          const deadline = Date.now() + 30000;
+          let segments = 0;
+          let progress = '';
+          let final = { rows: 0, text: '', exportEnabled: false };
+          while (Date.now() < deadline) {
+            await sleep(500);
+            const state = await pdfPage.evaluate(() => ({
+              rows: document.querySelectorAll('.it-pdf-content p, .it-pdf-content .it-pdf-segment').length,
+              text: (document.querySelector('.it-pdf-content')?.textContent ?? '').slice(0, 160),
+              progress: document.querySelector('.it-pdf-progress')?.textContent ?? '',
+              exportEnabled: !document.querySelector('.it-pdf-export-btn')?.disabled,
+            }));
+            segments = state.rows;
+            progress = state.progress;
+            final = state;
+            // The export button only enables once at least one segment has a
+            // translation, so it doubles as the "translation finished" signal.
+            if (state.exportEnabled || /失敗|錯誤|不能/.test(state.text)) break;
+          }
+          pdfOk = final.rows > 0 && final.exportEnabled;
+          pdfDetail = `rows=${final.rows}, progress="${progress}", text="${final.text.replace(/\s+/g, ' ')}"`;
+        }
+      } catch (e) {
+        pdfDetail = e.message.slice(0, 120);
+      }
+      // pdf.js prints an explicit error to the console when the main/worker
+      // versions disagree — that failure must never be silent.
+      const versionError = pdfErrors.find(m => /version|API/.test(m));
+      check('P. bundled pdf.js 6 parses a real PDF (worker wired)', pdfOk && !versionError,
+        `${pdfDetail}${versionError ? `; ${versionError}` : ''}`);
+      await pdfPage.close();
+    }
+
+    // ===== P2: EPUB auto-translate follows the reader's scroll =====
+    // Regression: auto mode only listened to MutationObserver, so a reader that
+    // already rendered the whole chapter never translated anything below the
+    // fold. Scrolling must now pick those paragraphs up.
+    {
+      const scrollPage = await browser.newPage();
+      const scrollErrors = [];
+      captureErrors(scrollPage, scrollErrors);
+      let scrollOk = false;
+      let scrollDetail = '';
+      try {
+        await scrollPage.goto('http://127.0.0.1:18099/scroll.epub', { waitUntil: 'load' });
+        await sleep(1200);
+        await scrollPage.evaluate(() => {
+          const fab = [...document.querySelectorAll('button')].find(b => (b.textContent ?? '').includes('電子書翻譯'));
+          fab?.click();
+        });
+        await sleep(300);
+        const before = await scrollPage.evaluate(() =>
+          [...document.querySelectorAll('p')].filter(p => p.querySelector('.it-epub-translation')).length);
+        // Before scrolling: only the couple of on-screen paragraphs carry a
+        // translation span.
+        if (before > 4) {
+          scrollDetail = `paragraphs translated before any scroll: ${before}`;
+        } else {
+          await scrollPage.evaluate(() => {
+            const btn = document.querySelector('.it-epub-auto-btn');
+            if (btn instanceof HTMLElement) btn.click();
+          });
+          // Step down the chapter like a reader, so scroll events (not DOM
+          // mutations) are the only trigger.
+          for (let i = 1; i <= 10; i++) {
+            await scrollPage.evaluate((step) => window.scrollTo(0, step * 900), i);
+            await sleep(400);
+          }
+          await sleep(2500);
+          const after = await scrollPage.evaluate(() => {
+            const spans = [...document.querySelectorAll('p .it-epub-translation')];
+            return {
+              touched: spans.filter(s => (s.textContent ?? '').trim().length > 0).length,
+              errors: spans.filter(s => s.textContent?.startsWith('✗')).length,
+            };
+          });
+          scrollOk = after.touched >= 8 && after.errors === 0;
+          scrollDetail = `beforeScroll=${before}, translated=${after.touched}, errors=${after.errors}`;
+        }
+      } catch (e) {
+        scrollDetail = e.message.slice(0, 100);
+      }
+      const jsErrors = scrollErrors.filter(m => !/gtx|CORS/.test(m));
+      check('P2. EPUB auto-translate picks up paragraphs while scrolling',
+        scrollOk && jsErrors.length === 0, `${scrollDetail}${jsErrors[0] ? `; ${jsErrors[0]}` : ''}`);
+      await scrollPage.close();
+    }
 
     // ===== Q: options 功能開關 actually control the runtime (Batch B) =====
     // Regression for P0-5: these seven checkboxes were written to storage by

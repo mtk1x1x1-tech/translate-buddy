@@ -746,9 +746,10 @@ async function openPdfTranslation(): Promise<void> {
 async function openSubtitlePanel(): Promise<void> {
   if (!state.currentTab?.id) return;
   try {
-    await chrome.tabs.sendMessage(state.currentTab.id, { type: 'IT_VIDEO_TOGGLE' });
+    const response = await chrome.tabs.sendMessage(state.currentTab.id, { type: 'IT_VIDEO_TOGGLE' });
+    if (response?.ok === false) alert(response.error.message);
   } catch {
-    alert('請開啟支援的影片網站（YouTube、Netflix、Bilibili、Vimeo）');
+    alert('請在有影片的頁面使用（YouTube、Netflix、Bilibili、Vimeo、X、Google Meet、Teams、Zoom，或任何有字幕軌的 HTML5 影片）');
   }
 }
 

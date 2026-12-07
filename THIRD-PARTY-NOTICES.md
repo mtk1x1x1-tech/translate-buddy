@@ -8,7 +8,7 @@ following third-party components and assets.
 | Component | License | Source | Notes |
 |---|---|---|---|
 | Manga bubble detector `yolo26n.onnx` | Apache-2.0 | [Kiuyha/Manga-Bubble-YOLO](https://huggingface.co/Kiuyha/Manga-Bubble-YOLO) | YOLO26-Nano ONNX weights, bundled as `ocr/yolo26n.onnx`; details in `src/ocr/MODEL-NOTICE.txt` |
-| pdf.js (`pdf.min.js`, `pdf.worker.min.js`) | Apache-2.0 | [mozilla/pdf.js](https://github.com/mozilla/pdf.js) | bundled from the `pdfjs-dist` npm package |
+| pdf.js (`pdf.worker.min.mjs` + the module bundled into `content/pdf.js`) | Apache-2.0 | [mozilla/pdf.js](https://github.com/mozilla/pdf.js) | bundled from the `pdfjs-dist` npm package |
 | tesseract.js | Apache-2.0 | [naptha/tesseract.js](https://github.com/naptha/tesseract.js) | OCR runtime; language data (eng/jpn/chi_tra/chi_sim/kor) is downloaded at runtime from the Tesseract.js CDN, traineddata is Apache-2.0 |
 | onnxruntime-web | MIT | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) | WASM + WebGPU inference runtime |
 | Chrome built-in Translator API | — | [developer.chrome.com](https://developer.chrome.com/docs/ai/translator-api) | optional on-device ja→zh-Hant translation; model ships with the browser, nothing is bundled |

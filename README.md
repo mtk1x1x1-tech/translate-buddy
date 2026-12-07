@@ -7,8 +7,8 @@ Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 - ✅ 網頁雙語對照翻譯（整頁／選取文字／滑鼠懸停）
 - ✅ 多種翻譯引擎：Google、DeepL、OpenAI GPT、Claude、Gemini、Bing、有道、彩雲、火山、自訂 API（需自行填 API Key）
 - ✅ PDF 雙語翻譯 + 匯出雙語／純文字
-- ✅ 影片雙語字幕（YouTube／Netflix／Bilibili／Vimeo）+ SRT 下載
-- ✅ 電子書 EPUB 翻譯（捲動自動翻譯）
+- ✅ 影片雙語字幕（YouTube／Netflix／Bilibili／Vimeo）+ SRT 下載、未翻譯字幕一鍵重試
+- ✅ 電子書 EPUB 翻譯（捲動／換頁自動翻譯，失敗段落可重試）
 - ✅ 輸入框翻譯（Ctrl+Enter）
 - ✅ 漫畫／圖片翻譯：日本漫畫（直排）、**Naver Webtoon 內建支援**（見下方「漫畫模式」）
 - ✅ 術語表 + CSV 匯出 — 自動套用所有翻譯流程
@@ -110,6 +110,7 @@ API Key 以 AES-256-GCM 加密儲存在本機，不會上傳。
 - PDF 視覺化雙語覆蓋層未實作（目前為文字提取模式）
 - 雲端同步介面已保留，後端未實作
 - 僅支援 Chrome（MV3）；Firefox 需另行調整
+- 影片字幕以「平台原生字幕」為來源，尚不處理無字幕影片的語音轉寫
 
 ## 授權
 

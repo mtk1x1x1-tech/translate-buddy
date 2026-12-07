@@ -1,65 +1,58 @@
-// Smoke test: bundled pdf.js initializes and can parse a minimal PDF
-// Note: package.json has "type":"module", so copy the UMD bundle to .cjs
-// for the test to force CommonJS evaluation.
+/**
+ * pdf.js bundling check (round 4, item 1).
+ *
+ * The old build hand-copied `assets/pdf/pdf.min.js` + `pdf.worker.min.js` and
+ * never refreshed them: `npm install pdfjs-dist@latest` changed nothing in the
+ * shipped extension, and the copy shipped on 3.11.174 — the affected range of
+ * CVE-2024-4367 (arbitrary JS execution when opening a malicious PDF).
+ *
+ * Now the main module is bundled into content/pdf.js and the worker is copied
+ * from the installed package at build time. pdf.js refuses to run when the two
+ * sides disagree, so assert they agree and that neither file is the old build.
+ * The real parse path (open a PDF, extract text, translate) is covered by the
+ * e2e "P" test, which loads an actual PDF file.
+ */
 const fs = require('fs');
 const path = require('path');
 
-const tmpCjs = path.join(__dirname, '.pdfjs-test-copy.cjs');
-const tmpWorkerCjs = path.join(__dirname, '.pdfjs-test-worker.cjs');
+const root = __dirname;
+const worker = path.join(root, 'dist/assets/pdf/pdf.worker.min.mjs');
+const content = path.join(root, 'dist/content/pdf.js');
 
-function cleanup() {
-  for (const f of [tmpCjs, tmpWorkerCjs]) {
-    try { fs.unlinkSync(f); } catch { /* ignore */ }
-  }
+function read(file) {
+  if (!fs.existsSync(file)) throw new Error(`missing: ${path.relative(root, file)}`);
+  return fs.readFileSync(file, 'utf8');
 }
 
-try {
-  fs.copyFileSync(path.join(__dirname, 'dist/assets/pdf/pdf.min.js'), tmpCjs);
-  fs.copyFileSync(path.join(__dirname, 'dist/assets/pdf/pdf.worker.min.js'), tmpWorkerCjs);
+const versionOf = (text) => {
+  const found = [...text.matchAll(/["']?(\d+\.\d+\.\d+)["']?/g)].map((m) => m[1]);
+  const versions = [...new Set(found)];
+  if (versions.length !== 1) throw new Error(`expected one version, found: ${versions.join(', ')}`);
+  return versions[0];
+};
 
-  const pdfjsLib = require(tmpCjs);
-  // Node test uses the fake worker, which requires the worker script by path
-  pdfjsLib.GlobalWorkerOptions.workerSrc = tmpWorkerCjs;
+const workerText = read(worker);
+const contentText = read(content);
+const workerVersion = versionOf(workerText);
+const contentVersion = versionOf(contentText);
 
-  // Minimal valid PDF: "Hello" via one text object (1 page)
-  const minimalPdf = Buffer.from(
-    `%PDF-1.4
-1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
-2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
-3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj
-4 0 obj << /Length 44 >> stream
-BT /F1 12 Tf 20 50 Td (Hello PDF) Tj ET
-endstream endobj
-5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
-trailer << /Root 1 0 R >>
-%%EOF`,
-    'latin1'
-  );
-
-  (async () => {
-    const doc = await pdfjsLib.getDocument({ data: new Uint8Array(minimalPdf) }).promise;
-    const page = await doc.getPage(1);
-    const content = await page.getTextContent();
-    const text = content.items.map(i => i.str).join(' ');
-    console.log('pdfjs version:', pdfjsLib.version);
-    console.log('pages:', doc.numPages);
-    console.log('extracted text:', JSON.stringify(text));
-    if (text.includes('Hello')) {
-      console.log('PASS: pdf.js bundle works');
-      cleanup();
-      process.exit(0);
-    } else {
-      console.log('FAIL: unexpected text');
-      cleanup();
-      process.exit(1);
-    }
-  })().catch(e => {
-    console.error('FAIL:', e.message);
-    cleanup();
-    process.exit(1);
-  });
-} catch (e) {
-  console.error('FAIL:', e.message);
-  cleanup();
-  process.exit(1);
+if (workerVersion !== contentVersion) {
+  throw new Error(`pdf.js main (${contentVersion}) and worker (${workerVersion}) versions differ — the worker must be copied from the same install`);
 }
+if (workerVersion.startsWith('3.11.174') || contentText.includes('3.11.174')) {
+  throw new Error('a stale 3.11.174 pdf.js copy is still being shipped (CVE-2024-4367)');
+}
+// The worker must be reachable from the page: content/pdf.js has to reference
+// the path it copies to, or pdf.js cannot spawn its worker.
+if (!contentText.includes('assets/pdf/pdf.worker.min.mjs')) {
+  throw new Error('content/pdf.js does not point at the copied worker file');
+}
+
+const obsolete = ['dist/assets/pdf/pdf.min.js', 'dist/assets/pdf/pdf.worker.min.js']
+  .map((p) => path.join(root, p))
+  .filter((p) => fs.existsSync(p));
+if (obsolete.length) {
+  throw new Error(`obsolete pdf.js build files present: ${obsolete.map((p) => path.basename(p)).join(', ')}`);
+}
+
+console.log(`PASS: pdf.js main+worker both ${workerVersion}, worker wired up`);

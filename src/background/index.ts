@@ -750,6 +750,7 @@ async function handleTranslateSubtitles(
     sourceLang?: LanguageCode;
     engine?: EngineId;
     videoDurationMin?: number;
+    selectedEngineOnly?: boolean;
     context?: string;
   }
 ): Promise<{ translations: Array<{ id: string; translated: string }> }> {
@@ -767,7 +768,7 @@ async function handleTranslateSubtitles(
     systemPrompt: [resolveSystemPrompt(prefs), 'Video subtitles. Keep translations short and conversational.'].filter(Boolean).join('\n'),
     glossary,
     context: typeof payload.context === 'string' ? payload.context.slice(0, 900) : undefined,
-  }, prefs.fallbackEngines);
+  }, payload.selectedEngineOnly ? [] : prefs.fallbackEngines);
 
   return {
     translations: payload.cues.map((cue, i) => ({

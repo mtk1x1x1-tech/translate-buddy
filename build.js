@@ -38,6 +38,12 @@ function copyAssets() {
   }
   const ocrDir = join(outDir, 'ocr');
   mkdirSync(ocrDir, { recursive: true });
+  // pdf.js worker: kept as a file (pdf.js needs a real URL to spawn its
+  // worker) and copied from the installed package, so the shipped version can
+  // never drift below the dependency again.
+  const pdfDir = join(outDir, 'assets', 'pdf');
+  mkdirSync(pdfDir, { recursive: true });
+  copyFileSync(resolve('node_modules', 'pdfjs-dist/build/pdf.worker.min.mjs'), join(pdfDir, 'pdf.worker.min.mjs'));
   for (const [source, name] of [
     ['tesseract.js/dist', 'worker.min.js'],
     ['tesseract.js-core', 'tesseract-core-lstm.wasm.js'],
@@ -60,6 +66,13 @@ function copyAssets() {
   copyFileSync(join(srcDir, 'ocr/gpu/index.html'), join(ocrDir, 'gpu/index.html'));
   copyFileSync(join(srcDir, 'ocr/yolo26n.onnx'), join(ocrDir, 'yolo26n.onnx'));
   copyFileSync(join(srcDir, 'ocr/MODEL-NOTICE.txt'), join(ocrDir, 'MODEL-NOTICE.txt'));
+  // Old build layout: pdf.js main+worker were hand-copied into assets/pdf and
+  // never refreshed. Delete leftovers so a stale dist cannot ship the
+  // vulnerable 3.11.174 copy (CVE-2024-4367).
+  for (const stale of ['pdf.min.js', 'pdf.worker.min.js']) {
+    const stalePath = join(pdfDir, stale);
+    if (existsSync(stalePath)) fs.unlinkSync(stalePath);
+  }
 }
 
 function copyDir(src, dest) {
@@ -128,6 +141,11 @@ const sharedOptions = {
   },
   banner: {
     js: '// 翻譯小助手 - Built with esbuild',
+  },
+  alias: {
+    // pdfjs-dist ships a large dev build at its package root; the min build is
+    // what we want inside the PDF content script.
+    'pdfjs-dist': 'pdfjs-dist/build/pdf.min.mjs',
   },
 };
 
@@ -232,7 +250,10 @@ function generateManifest() {
         all_frames: false
       },
       {
-        matches: ["*://*.youtube.com/*", "*://*.netflix.com/*", "*://*.bilibili.com/*", "*://*.vimeo.com/*"],
+        // Video subtitles run everywhere so "自動適配字幕" can offer the
+        // shortcut on any HTML5 video; without it the script only reacts to
+        // the pointer hovering an actual <video>.
+        matches: ["<all_urls>"],
         js: ["content/video.js"],
         css: ["content/video.css"],
         run_at: "document_idle",
