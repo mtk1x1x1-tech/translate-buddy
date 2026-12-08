@@ -1466,7 +1466,11 @@ if (!isHtmlDocument(document)) {
         break;
 
       default:
-        sendResponse({ ok: false });
+        // Not ours. Other content scripts (video/pdf/epub/image) register
+        // listeners on the same page; a synchronous response here would WIN
+        // the race against their async ones — the IT_VIDEO_TOGGLE from the
+        // side panel always came back {ok:false} because of this.
+        break;
     }
     return false;
   });

@@ -52,7 +52,7 @@ function extractBalancedJson(source: string, from: number): string | null {
 }
 
 /** 備援：頁面 DOM 裡的 `var ytInitialPlayerResponse = {...}` 直接 parse。 */
-function scrapePlayerInfo(): { tracks: YtTrack[]; category: string } {
+function scrapePlayerInfo(): YtPlayerInfo {
   for (const script of document.querySelectorAll('script')) {
     const text = script.textContent ?? '';
     const at = text.indexOf('ytInitialPlayerResponse');
@@ -69,18 +69,21 @@ function scrapePlayerInfo(): { tracks: YtTrack[]; category: string } {
       return {
         tracks: parsed.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [],
         category: parsed.microformat?.playerMicroformatRenderer?.category ?? '',
+        timedtextUrls: [],
       };
     } catch {
       // 換下一個 script 繼續試
     }
   }
-  return { tracks: [], category: '' };
+  return { tracks: [], category: '', timedtextUrls: [] };
 }
 
 export interface YtPlayerInfo {
   tracks: YtTrack[];
   /** playerResponse.microformat 的影片分類（"Music" …），歌曲判斷用 */
   category: string;
+  /** 播放器自己請求過的 timedtext URL（簽名全新，可直接重用） */
+  timedtextUrls: string[];
 }
 
 /**
@@ -98,7 +101,7 @@ function readPlayerInfoFromPageWorld(): Promise<YtPlayerInfo> {
     script.textContent = `(function(){
       var el = document.getElementById(${JSON.stringify(marker)});
       if (!el) return;
-      var tracks = [], category = "";
+      var tracks = [], category = "", urls = [];
       try {
         var player = document.getElementById('movie_player');
         var pr = (player && typeof player.getPlayerResponse === 'function')
@@ -108,20 +111,26 @@ function readPlayerInfoFromPageWorld(): Promise<YtPlayerInfo> {
           && pr.captions.playerCaptionsTracklistRenderer.captionTracks) || [];
         category = (pr && pr.microformat && pr.microformat.playerMicroformatRenderer
           && pr.microformat.playerMicroformatRenderer.category) || "";
+        urls = performance.getEntriesByType('resource')
+          .map(function (e) { return e.name; })
+          .filter(function (u) { return u.indexOf('/api/timedtext') >= 0; })
+          .slice(-4)
+          .reverse();
       } catch (e) {}
-      el.dataset.info = JSON.stringify({ t: tracks, c: category });
+      el.dataset.info = JSON.stringify({ t: tracks, c: category, u: urls });
       el.remove();
     })();`;
     document.documentElement.appendChild(script);
     script.remove();
     window.setTimeout(() => {
-      let info: YtPlayerInfo = { tracks: [], category: '' };
+      let info: YtPlayerInfo = { tracks: [], category: '', timedtextUrls: [] };
       try {
         const raw = JSON.parse(holder.getAttribute('data-info') || '{}') as {
           t?: YtTrack[];
           c?: string;
+          u?: string[];
         };
-        info = { tracks: raw.t ?? [], category: raw.c ?? '' };
+        info = { tracks: raw.t ?? [], category: raw.c ?? '', timedtextUrls: raw.u ?? [] };
       } catch {
         // 保持空值
       }
@@ -133,8 +142,9 @@ function readPlayerInfoFromPageWorld(): Promise<YtPlayerInfo> {
 
 async function playerInfo(): Promise<YtPlayerInfo> {
   const fromPage = await readPlayerInfoFromPageWorld().catch(() => null);
-  if (fromPage && fromPage.tracks.length) return fromPage;
-  return scrapePlayerInfo();
+  if (fromPage && (fromPage.tracks.length || fromPage.timedtextUrls.length)) return fromPage;
+  const scraped = scrapePlayerInfo();
+  return { ...scraped, timedtextUrls: fromPage?.timedtextUrls ?? [] };
 }
 
 function normalizeLanguage(code: string | undefined): string {
@@ -199,24 +209,45 @@ function parseJson3(data: unknown): YtCue[] {
  * 取得目前影片的整份字幕。找不到軌、抓失敗或解出來是空的都回 null，
  * 呼叫端退回原本的 DOM 抓取流程。
  */
+function forceJson3(url: string): string {
+  if (url.includes('fmt=')) return url.replace(/([?&])fmt=[^&]*/, '$1fmt=json3');
+  return `${url}&fmt=json3`;
+}
+
+async function fetchJson3(url: string): Promise<YtCue[] | null> {
+  const response = await fetch(url, { credentials: 'include' }).catch(() => null);
+  if (!response || !response.ok) {
+    console.info(`[IT-Video] timedtext fetch ${response ? response.status : 'network error'}: ${url.slice(0, 120)}`);
+    return null;
+  }
+  const data = await response.json().catch(() => null);
+  if (!data) {
+    console.info('[IT-Video] timedtext response was not JSON');
+    return null;
+  }
+  const cues = parseJson3(data);
+  if (!cues.length) console.info('[IT-Video] timedtext parsed to zero cues');
+  return cues.length ? cues : null;
+}
+
 export async function fetchYouTubeTimedCues(
   targetLang: string,
 ): Promise<{ lang: string; cues: YtCue[]; category: string } | null> {
   const info = await playerInfo();
+  console.info(`[IT-Video] timedtext: tracks=${info.tracks.length} playerUrls=${info.timedtextUrls.length} category=${info.category || '-'}`);
   const track = pickTrack(info.tracks, targetLang);
-  if (!track?.baseUrl) return null;
-  const url = track.baseUrl.includes('fmt=')
-    ? track.baseUrl
-    : `${track.baseUrl}&fmt=json3`;
-  const response = await fetch(url, { credentials: 'include' }).catch(() => null);
-  if (!response || !response.ok) return null;
-  const data = await response.json().catch(() => null);
-  if (!data) return null;
-  const cues = parseJson3(data);
-  if (!cues.length) return null;
-  return {
-    lang: normalizeLanguage(track.languageCode) || 'en',
-    cues,
-    category: info.category,
-  };
+  const attempts: Array<{ url: string; lang: string }> = [];
+  if (track?.baseUrl) {
+    attempts.push({ url: forceJson3(track.baseUrl), lang: normalizeLanguage(track.languageCode) || 'en' });
+  }
+  // 播放器自己載過的 timedtext（CC 一開就會出現）：簽名全新，直接重用。
+  for (const url of info.timedtextUrls) attempts.push({ url: forceJson3(url), lang: '' });
+  for (const attempt of attempts) {
+    const cues = await fetchJson3(attempt.url);
+    if (cues) {
+      return { lang: attempt.lang || 'en', cues, category: info.category };
+    }
+  }
+  if (!attempts.length) console.info('[IT-Video] timedtext: no track and no player URL');
+  return null;
 }

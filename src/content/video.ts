@@ -572,8 +572,19 @@ function segmentYouTubeCaption(raw: string, smart: boolean): { text: string; rea
 async function tryStartTimedCues(): Promise<boolean> {
   const run = subtitleState;
   if (!run || run.platform !== 'youtube' || !run.video) return false;
-  const fetched = await fetchYouTubeTimedCues(run.targetLang).catch(() => null);
-  if (!fetched || subtitleState !== run) return false;
+  // 裸抓 baseUrl 常拿到空回應（缺 pot 令牌）；按下 CC 後播放器自己發出的
+  // timedtext 請求帶完整簽名，會出現在 performance 記錄裡 → 重試等它。
+  let fetched: Awaited<ReturnType<typeof fetchYouTubeTimedCues>> | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    enableYouTubeCaptions();
+    fetched = await fetchYouTubeTimedCues(run.targetLang).catch(() => null);
+    if (fetched || subtitleState !== run) break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  if (!fetched || subtitleState !== run) {
+    console.info('[IT-Video] timedtext unavailable → DOM caption fallback');
+    return false;
+  }
   ytVideoCategory = fetched.category || ytVideoCategory;
   applyKaraokeState();
   const filterOn = videoPreferences.videoFilterSoundTags !== false;
@@ -749,6 +760,12 @@ async function pollSubtitles(): Promise<void> {
   if (cueId === null) return;
 
   if (subtitleState.enabled) {
+    // 原生字幕就是目標語言（例：中文字幕、目標 zh-TW）→ 原文即譯文。
+    if (timedCueIsTargetLanguage(subtitleState)) {
+      fillCueTranslation(cueId, text);
+      updateOverlay(text, text);
+      return;
+    }
     const cached = findCachedTranslation(text);
     if (cached !== undefined) {
       // Already translated (re-watch / repeated line): show it immediately.
@@ -1729,6 +1746,15 @@ function initVideoPlatform(selectedVideo?: HTMLVideoElement, autoStart = false):
           // Poll for subtitles
           videoTimers.push(window.setInterval(pollSubtitles, 300));
 
+          // DOM 模式下持續確保 CC 開著（只在啟動前按一次的話，影片剛起播
+          // 那幾秒抓不到字，使用者就會看到「偵測不到字幕」的誤導提示）。
+          if (platform === 'youtube') {
+            videoTimers.push(window.setInterval(() => {
+              if (!videoFeatureEnabled || subtitleState?.timedCues) return;
+              enableYouTubeCaptions();
+            }, 2000));
+          }
+
           // 歌曲影片多半只有 ASR 字幕且 CC 沒開：先試整份 timedtext，
           // 成功就不靠 DOM 抓字（還拿到逐字時間做 KTV）。
           if (platform === 'youtube') void tryStartTimedCues();
@@ -2029,6 +2055,22 @@ chrome.storage.onChanged.addListener((changes, area) => {
 window.addEventListener('pagehide', () => { if (videoFeatureEnabled) disableVideoUi(); });
 
 // ============ Message Listener ============
+
+// Read-only live-state hook for diagnostics (tests / support queries).
+(window as unknown as { __itVideoDebug?: () => unknown }).__itVideoDebug = () => {
+  const run = subtitleState;
+  const last = run && run.cues.length ? run.cues[run.cues.length - 1] : null;
+  return {
+    featureEnabled: videoFeatureEnabled,
+    karaokeActive: run?.karaokeActive ?? null,
+    cueCount: run?.cues.length ?? 0,
+    currentTime: run?.video?.currentTime ?? null,
+    timedCues: run?.timedCues?.length ?? 0,
+    lastCue: last
+      ? { start: last.startTime, end: last.endTime, text: last.text.slice(0, 30), translated: last.isTranslated }
+      : null,
+  };
+};
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'IT_VIDEO_TOGGLE') {
