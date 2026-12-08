@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>翻譯小助手 - 設定</title>
   <link rel="stylesheet" href="index.css">
+  <link rel="stylesheet" href="../assets/fonts/noto/noto.css">
 </head>
 <body>
   <div class="layout">
@@ -422,8 +423,17 @@
         <div class="field-group">
           <h3>譯文外觀</h3>
           <div class="field">
+            <label>譯文語氣</label>
+            <select id="image-tone">
+              <option value="off">標準（依目前引擎）</option>
+              <option value="kdrama">韓劇語氣（需 LLM 引擎）</option>
+            </select>
+            <p class="hint">韓劇語氣把對白翻成口語、情緒到位的字幕腔。目前引擎是純機器翻譯時，會自動改送已設定好 API 金鑰的 LLM 引擎；沒有 LLM 時維持原本譯法。</p>
+          </div>
+          <div class="field">
             <label>字型</label>
             <select id="manga-font">
+              <option value="sourcehan">思源黑體（內建）</option>
               <option value="sans">黑體</option>
               <option value="serif">明體</option>
               <option value="kai">楷體</option>

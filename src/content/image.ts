@@ -6,6 +6,24 @@ let stopAutomatic: (() => void) | undefined;
 /** Token of the running automatic session, so a resumed page does not start twice. */
 let automaticToken: string | undefined;
 
+const MANGA_FONT_FACE_ID = 'it-manga-font-face';
+/** Registers the bundled 思源黑體 (Noto Sans TC variable, weights 100–900) so
+ * the manga font option works without the user installing anything. The
+ * fontsource CSS uses subset files with unicode-range; only the subsets a
+ * bubble actually uses are fetched. */
+function ensureMangaFontFace(): void {
+  if (document.getElementById(MANGA_FONT_FACE_ID)) return;
+  const base = chrome.runtime.getURL('assets/fonts/noto/files/');
+  void fetch(chrome.runtime.getURL('assets/fonts/noto/noto.css')).then(async response => {
+    if (!response.ok) return;
+    const css = await response.text();
+    const style = document.createElement('style');
+    style.id = MANGA_FONT_FACE_ID;
+    style.textContent = css.replace(/url\(\.\//g, `url(${base}`);
+    document.documentElement.append(style);
+  }).catch(() => { /* system fallback fonts still apply */ });
+}
+
 interface MangaOverlayView {
   original: boolean;
   editing: boolean;
@@ -17,6 +35,40 @@ function element<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string): 
   const node = document.createElement(tag);
   if (text) node.textContent = text;
   return node;
+}
+
+/** A rendered bubble label awaiting measured font fitting. */
+interface FitTask {
+  marker: HTMLElement;
+  label: HTMLElement;
+  vertical: boolean;
+  initial: number;
+  available: number;
+  maxWidth?: number;
+  widen?: number;
+}
+
+/** Shrink a bubble label until it fits its OCR box, so the translation covers
+ * the original text. Falls back to widening (horizontal) or the readable floor
+ * size instead of shrinking into illegibility. */
+function fitBubbleText({ marker, vertical, initial, available, maxWidth, widen }: FitTask): void {
+  let size = Math.max(9, Math.round(initial));
+  marker.style.setProperty('--manga-auto-size', `${size}px`);
+  // Horizontal markers grow freely (minHeight only), so compare the grown
+  // offsetHeight against the OCR box. Vertical markers wrap into extra columns
+  // (block axis is horizontal), so more than one column means overflow.
+  const overflow = vertical
+    ? () => marker.offsetWidth > size * 1.2 + 10
+    : () => marker.offsetHeight > available + 1 ||
+        (maxWidth !== undefined && marker.scrollWidth > maxWidth + 1);
+  let guard = 0;
+  while (size > 9 && overflow() && guard++ < 72) {
+    size -= 1;
+    marker.style.setProperty('--manga-auto-size', `${size}px`);
+  }
+  if (overflow() && widen !== undefined && marker.scrollWidth > (maxWidth ?? 0) + 1) {
+    marker.style.maxWidth = `${widen}px`;
+  }
 }
 
 function button(text: string, action: () => void): HTMLButtonElement {
@@ -47,6 +99,9 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
   box: ImageBox;
   data?: string;
   imageUrl?: string;
+  /** Pre-fetch of an image outside the viewport: never fall back to a
+   * viewport screenshot, and ignore scroll-driven "moved" aborts. */
+  offscreen?: boolean;
   onWholeImage?: () => void;
   onOcrFallback?: () => void;
   onFirstTranslation?: (count: number, reviewing: boolean) => void;
@@ -169,9 +224,12 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       clearTimeout(expires);
       dialog.remove();
     }
+    ensureMangaFontFace();
     const markers = element('div');
     markers.className = 'marks';
-    if (mode !== 'image') {
+    // Manga typography applies to webtoon (mode 'image') bubbles too — the
+    // reader-facing look is the same overlay, just horizontal text.
+    {
       const apply = (saved: Parameters<typeof mangaTypography>[0]) => {
         const { font, size } = mangaTypography(saved);
         markers.style.setProperty('--manga-font', MANGA_FONTS[font]);
@@ -249,7 +307,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
     let moved = false;
     let captured = false;
     const onViewChange = () => {
-      if (!captured && !automaticImage?.data) moved = true;
+      if (!captured && !automaticImage?.data && !automaticImage?.offscreen) moved = true;
       placeMarkers();
     };
     window.addEventListener('scroll', event => {
@@ -361,7 +419,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
         : translatedCount < blocks.length ? '部分區域未取得可用譯文，已保留原文。' : '';
       if (ocrFallback) status.prepend('漫畫專用 OCR 暫時無法使用，本次改用原本的辨識引擎。 ');
       const list = element('ol');
-      const horizontalLabels: HTMLElement[] = [];
+      const fitQueue: FitTask[] = [];
       let labelCount = 0;
       blocks.forEach((block, index) => {
         const translation = translations[index]?.trim();
@@ -381,36 +439,35 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
         marker.className = 'mark';
         if (editable) marker.setAttribute('aria-label', `修正氣泡：${block.text || '漏掉的氣泡'}`);
         if (!translation) marker.classList.add('missing');
-        if (mode !== 'image') marker.classList.add('manga');
+        marker.classList.add('manga');
         const width = region.width * block.width;
         const height = region.height * block.height;
         Object.assign(marker.style, {
           top: `${region.height * block.y}px`, minWidth: `${width}px`, minHeight: `${height}px`,
         });
         const label = element('span', translation || '修正');
+        const fit: FitTask = { marker, label, vertical: block.vertical === true, initial: 14, available: height };
         if (block.vertical) {
           marker.classList.add('vertical');
           marker.style.right = `${region.width * (1 - block.x - block.width)}px`;
           const pixelScale = Math.min(devicePixelRatio || 1, 1);
-          const size = Math.round(Math.max(11 / pixelScale, Math.min(18 / pixelScale, width * .53)));
-          if (mode === 'image') marker.style.fontSize = `${size}px`;
-          else marker.style.setProperty('--manga-auto-size', `${size}px`);
-          label.style.height = `max(2em, ${Math.max(24, height - 4)}px)`;
+          fit.initial = Math.round(Math.max(11 / pixelScale, Math.min(18 / pixelScale, width * .53)));
+          fit.available = Math.max(24, height - 4);
+          label.style.height = `max(2em, ${fit.available}px)`;
         } else {
           marker.style.left = `${region.width * block.x}px`;
-          marker.style.maxWidth = `${Math.max(width, 48)}px`;
-          const size = `${Math.max(12, Math.min(20, Math.round(height * .73)))}px`;
-          if (mode === 'image') {
-            marker.style.fontSize = size;
-            horizontalLabels.push(marker);
-          } else {
-            marker.style.setProperty('--manga-auto-size', size);
-            marker.style.maxWidth = `${Math.max(width, Math.min(280, region.width))}px`;
-          }
+          fit.available = height;
+          fit.maxWidth = Math.max(width, 48);
+          fit.widen = Math.max(width, Math.min(280, region.width));
+          fit.initial = Math.max(10, Math.min(46, Math.round(height * .92)));
+          marker.style.maxWidth = `${fit.maxWidth}px`;
         }
         marker.append(label);
         markers.append(marker);
-        if (translation) labelCount++;
+        if (translation) {
+          labelCount++;
+          fitQueue.push(fit);
+        }
       });
       if (blocks.length) {
         transcript = element('details');
@@ -425,14 +482,9 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       if (markers.childElementCount) {
         shadow.append(markers);
         placeMarkers();
-        for (const marker of horizontalLabels) {
-          const availableHeight = parseFloat(marker.style.minHeight);
-          // Wrap in the OCR box first; grow downward if the text cannot fit at a readable size.
-          if (marker.offsetHeight > availableHeight + 1) marker.style.fontSize = '12px';
-          if (marker.offsetHeight > availableHeight + 1) {
-            marker.style.maxWidth = `${Math.max(parseFloat(marker.style.minWidth), Math.min(280, region.width))}px`;
-          }
-        }
+        // Measured shrink-to-fit: the translated label covers the original
+        // text box instead of using a fixed readable size.
+        for (const task of fitQueue) fitBubbleText(task);
         original.hidden = !labelCount;
       }
       return labelCount;
@@ -477,7 +529,10 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       try {
         response = await chrome.runtime.sendMessage({
           type: 'CAPTURE_IMAGE_REGION',
-          payload: { token, box, imageData: automaticImage?.data, imageUrl: automaticImage?.imageUrl, progressId },
+          payload: {
+            token, box, imageData: automaticImage?.data, imageUrl: automaticImage?.imageUrl, progressId,
+            offscreen: automaticImage?.offscreen === true || undefined,
+          },
         });
       } finally {
         chrome.runtime.onMessage.removeListener(showProgress);
@@ -603,7 +658,11 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
     }
     candidates.sort((a, b) => b.box.width * b.box.height - a.box.width * a.box.height);
     const candidate = candidates[0];
-    if (!candidate) return;
+    if (!candidate) {
+      // Nothing in view — catch up on the webtoon images below the viewport.
+      if (continuous && mode === 'image' && !document.hidden) await prefetchAhead(images, -1);
+      return;
+    }
     const { image } = candidate;
     const src = image.currentSrc;
     const previous = seen.get(image);
@@ -689,6 +748,11 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
             }
           }
         }
+        // Webtoon readers: translate the images below the viewport so the text
+        // is already rendered when the reader scrolls down.
+        if (continuous && mode === 'image' && !signal.aborted && !document.hidden) {
+          await prefetchAhead(images, images.indexOf(image));
+        }
       } finally {
         chrome.runtime.onMessage.removeListener(showToolbar);
         toolbar.style.visibility = '';
@@ -700,6 +764,46 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
       if (attempts >= maxAttempts) status.textContent = `已處理 ${maxAttempts} 張圖片，翻譯成功 ${translated} 張`;
       else schedule();
     }
+  }
+
+  /** Webtoon readers (Naver-style strips): pre-translate already-loaded images
+   * below the viewport so the text is ready when the reader scrolls down.
+   * Serialized with the main scanner through `busy`; offscreen overlays ignore
+   * the "moved" guard, so scrolling during prefetch does not abort them. */
+  async function prefetchAhead(images: HTMLImageElement[], fromIndex: number): Promise<void> {
+    if (signal.aborted || document.hidden || view.editing) return;
+    let budget = 4;
+    let done = 0;
+    for (let i = fromIndex + 1; i < images.length && budget > 0; i++) {
+      const image = images[i];
+      const src = image.currentSrc || image.src;
+      if (!image.isConnected || !src) continue;
+      const record = seen.get(image);
+      if (record?.src === src && (record.full || record.bands)) continue;
+      if (image.naturalWidth > 0 && (image.naturalWidth < 180 || image.naturalHeight < 100)) continue;
+      if (!(await ensureImageLoaded(image))) continue;
+      if (signal.aborted || view.editing || document.hidden) return;
+      const nextSrc = image.currentSrc || image.src;
+      if (!nextSrc) continue;
+      const nextRecord: { src: string; bands?: [number, number][]; full?: boolean } =
+        seen.get(image)?.src === nextSrc ? seen.get(image)! : { src: nextSrc };
+      seen.set(image, nextRecord);
+      budget--;
+      status.textContent = '預先翻譯還沒看到的圖…';
+      try {
+        const count = await selectImageRegion(token, mode, undefined, {
+          image, box: { x: 0, y: 0, width: 0.5, height: 0.5 }, imageUrl: nextSrc, offscreen: true, closes, view,
+          onWholeImage: () => { nextRecord.full = true; },
+        });
+        if (count) done++;
+        else nextRecord.bands = [[0, 1]];
+      } catch {
+        // Unreachable or undownloadable image — remember it so the scanner
+        // stops revisiting it.
+        nextRecord.bands = [[0, 1]];
+      }
+    }
+    if (done) status.textContent = `已預先翻譯 ${done} 張後續圖片`;
   }
 }
 
@@ -732,6 +836,29 @@ function readImagePixels(image: HTMLImageElement): string | undefined {
     // A cross-origin image without CORS can only be read from the visible tab.
     return undefined;
   }
+}
+
+/** Force a lazy image to load (native loading=lazy or JS data-src) and wait
+ * for it. Returns true when the image is complete and decodable. */
+function ensureImageLoaded(image: HTMLImageElement, timeout = 8000): Promise<boolean> {
+  if (image.complete && image.naturalWidth > 0) return Promise.resolve(true);
+  const deferred = image.getAttribute('data-src') || image.dataset?.src || undefined;
+  if (deferred && !image.getAttribute('src')) image.src = deferred;
+  if (image.loading === 'lazy') image.loading = 'eager';
+  if (image.complete) return Promise.resolve(image.naturalWidth > 0);
+  return new Promise(resolve => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      image.removeEventListener('load', onLoad);
+      image.removeEventListener('error', onError);
+      resolve(ok);
+    };
+    const onLoad = () => finish(image.naturalWidth > 0);
+    const onError = () => finish(false);
+    const timer = setTimeout(() => finish(false), timeout);
+    image.addEventListener('load', onLoad);
+    image.addEventListener('error', onError);
+  });
 }
 
 const contentState = globalThis as typeof globalThis & { itImageTranslationReady?: boolean };
