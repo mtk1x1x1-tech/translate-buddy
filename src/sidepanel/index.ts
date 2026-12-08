@@ -67,7 +67,7 @@ function applyMangaSummary(): void {
     ? (imageSettings.quality === 'fast' ? '快速模型'
       : imageSettings.quality === 'hybrid' ? '混用模型' : '完整模型')
     : 'Tesseract';
-  const font = { sans: '黑體', serif: '明體', kai: '楷體' }[imageSettings.typography.font];
+  const font = { sourcehan: '思源黑體', sans: '黑體', serif: '明體', kai: '楷體' }[imageSettings.typography.font];
   const size = imageSettings.typography.size ? ` ${imageSettings.typography.size}px` : '';
   const extras = [imageSettings.gpu ? 'GPU' : '', imageSettings.continuous ? '連續' : '']
     .filter(Boolean).join(' · ');
@@ -525,12 +525,13 @@ async function startManga(forceFast = false): Promise<void> {
   const launch = mangaLaunch({ ...imageSettings, autoMode: forceFast ? 'fast' : imageSettings.autoMode }, tab?.url);
   await startImageTranslation(
     launch.mode, launch.language, launch.automatic, launch.fastManga, launch.specializedManga, launch.quality, launch.continuous,
+    launch.webtoon === true,
   );
 }
 
 async function startImageTranslation(
   mode: ImageMode, language: string, automatic = false, fastManga = false, specializedManga = false,
-  mangaQuality?: MangaOcrQuality, continuous = false,
+  mangaQuality?: MangaOcrQuality, continuous = false, webtoon = false,
 ): Promise<void> {
   const status = $('translate-status');
   try {
@@ -538,7 +539,7 @@ async function startImageTranslation(
     if (!tab?.id || isRestrictedUrl(tab.url ?? '')) throw new Error('此分頁無法框選翻譯');
     status.textContent = '正在開啟框選…';
     const result = await chrome.runtime.sendMessage({
-      type: 'START_IMAGE_SELECTION', payload: { tabId: tab.id, language, mode, automatic, fastManga, specializedManga, mangaQuality, continuous },
+      type: 'START_IMAGE_SELECTION', payload: { tabId: tab.id, language, mode, automatic, fastManga, specializedManga, mangaQuality, continuous, webtoon },
     });
     if (!result?.ok) throw new Error(result?.error?.message || '無法開啟框選');
     status.textContent = automatic ? '已開始自動翻譯此頁圖片' : '在網頁上拖曳框選範圍';

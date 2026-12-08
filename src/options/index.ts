@@ -13,7 +13,7 @@ import { setupVideoPacks } from './video-packs';
 import { renderEngineManager } from './engine-manager';
 import {
   IMAGE_SETTINGS_KEYS, MANGA_FONTS, mangaSettings, mangaTypography,
-  type MangaAutoMode, type MangaDirection, type MangaSettings,
+  type ImageTone, type MangaAutoMode, type MangaDirection, type MangaSettings,
 } from '../shared/image';
 import { CHARSPOT_CACHE, CHARSPOT_SIZES, charspotUrls } from '../ocr/charspot';
 import { ortThreads } from '../ocr/runtime';
@@ -453,6 +453,7 @@ async function loadMangaSettings(): Promise<void> {
   $<HTMLSelectElement>('manga-direction').value = manga.direction;
   $<HTMLInputElement>('manga-gpu').checked = manga.gpu;
   $<HTMLInputElement>('manga-continuous').checked = manga.continuous;
+  $<HTMLSelectElement>('image-tone').value = manga.tone;
   $<HTMLSelectElement>('manga-font').value = manga.typography.font;
   $<HTMLInputElement>('manga-font-size').value = String(manga.typography.size);
 
@@ -551,6 +552,7 @@ async function saveMangaSettings(): Promise<void> {
     direction: $<HTMLSelectElement>('manga-direction').value as MangaDirection,
     gpu: $<HTMLInputElement>('manga-gpu').checked,
     continuous: $<HTMLInputElement>('manga-continuous').checked,
+    tone: $<HTMLSelectElement>('image-tone').value as ImageTone,
     typography: mangaTypography({
       font: $<HTMLSelectElement>('manga-font').value,
       size: $<HTMLInputElement>('manga-font-size').valueAsNumber,
@@ -567,6 +569,7 @@ async function saveMangaSettings(): Promise<void> {
       mangaDirection: manga.direction,
       mangaGpu: manga.gpu,
       mangaContinuous: manga.continuous,
+      imageTone: manga.tone,
       mangaTypography: manga.typography,
     });
     toast('漫畫設定已儲存');

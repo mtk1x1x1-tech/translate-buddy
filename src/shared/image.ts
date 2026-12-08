@@ -41,7 +41,7 @@ export type ImageMode = 'image' | 'manga-rtl' | 'manga-ltr';
 /** chrome.storage.local keys shared by the side panel and the manga settings page. */
 export const IMAGE_SETTINGS_KEYS = [
   'imageOcrLanguage', 'mangaTypography', 'specializedMangaOcr', 'mangaOcrQuality', 'mangaAutoMode', 'mangaDirection',
-  'mangaGpu', 'mangaContinuous',
+  'mangaGpu', 'mangaContinuous', 'imageTone',
 ] as const;
 
 export type MangaOcrQuality = 'fast' | 'hybrid' | 'full';
@@ -62,6 +62,8 @@ export interface MangaSettings {
   gpu: boolean;
   /** Keep translating after the reader opens the next page. */
   continuous: boolean;
+  /** Translation voice for image/webtoon bubbles (kdrama needs an LLM engine). */
+  tone: ImageTone;
 }
 
 export function mangaSettings(saved: Record<string, unknown> | undefined): MangaSettings {
@@ -79,6 +81,7 @@ export function mangaSettings(saved: Record<string, unknown> | undefined): Manga
       ? saved!.mangaDirection as MangaDirection : 'rtl',
     gpu: saved?.mangaGpu === true,
     continuous: saved?.mangaContinuous === true,
+    tone: saved?.imageTone === 'kdrama' ? 'kdrama' : 'off',
   };
 }
 
@@ -111,20 +114,36 @@ export function mangaLaunch(settings: MangaSettings, pageUrl?: string) {
     specializedManga: settings.specialized && !webtoon,
     quality: settings.quality,
     continuous: settings.continuous,
+    /** Vertical-scroll webtoon readers get ahead-of-viewport prefetch too. */
+    webtoon,
   };
 }
 
 export const MANGA_FONTS = {
+  sourcehan: '"Noto Sans TC Variable", "Noto Sans TC", "Source Han Sans TC", "思源黑體", "Microsoft JhengHei", sans-serif',
   sans: '"Microsoft JhengHei", "PingFang TC", "Noto Sans CJK TC", sans-serif',
   serif: '"Noto Serif CJK TC", "PMingLiU", "Songti TC", serif',
   kai: '"DFKai-SB", "Kaiti TC", "KaiTi", serif',
 } as const;
 
+/** Tone option for image/webtoon translation. kdrama rewrites lines in natural
+ * Korean-drama subtitle voice — only effective on LLM engines (system prompts);
+ * plain MT engines ignore the extra prompt and keep their usual output. */
+export type ImageTone = 'off' | 'kdrama';
+
+export const KDRAMA_TONE_PROMPT = [
+  '語氣要求：像韓劇字幕一樣翻。',
+  '口語、自然、情緒到位（撒嬌、嗆聲、無奈、害羞、曖昧都要還原）。',
+  '不要書面語、不要新聞腔；短句就翻短句，不要自行擴寫。',
+  '保留語氣詞、驚嘆號、問號與刪節號的節奏感。',
+  '不要加譯註、不要加引號、不要加任何解釋。',
+].join('');
+
 export function mangaTypography(value?: { font?: string; size?: number }) {
   const font = value?.font;
   const size = value?.size;
   return {
-    font: font && Object.prototype.hasOwnProperty.call(MANGA_FONTS, font) ? font as keyof typeof MANGA_FONTS : 'sans',
+    font: font && Object.prototype.hasOwnProperty.call(MANGA_FONTS, font) ? font as keyof typeof MANGA_FONTS : 'sourcehan',
     size: typeof size === 'number' && Number.isInteger(size) && size >= 10 && size <= 72 ? size : 0,
   };
 }

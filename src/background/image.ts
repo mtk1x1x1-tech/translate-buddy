@@ -15,6 +15,9 @@ interface Selection {
   mangaQuality?: MangaOcrQuality;
   /** Re-start automatically after the reader opens the next page. */
   continuous?: boolean;
+  /** Vertical-scroll webtoon reader (Naver 等)：整頁長圖、橫排文字，
+   * 允許連續模式並預先翻譯還沒捲到的圖。 */
+  webtoon?: boolean;
 }
 
 const selectionKey = (tabId: number) => `image-selection-${tabId}`;
@@ -96,7 +99,7 @@ async function fetchDisplayedImage(url: string, tabId: number, documentId?: stri
 
 export async function startImageSelection(
   tabId: number, language: OcrLanguage, mode: ImageMode, imageUrl?: string, automatic = false, fastManga = false,
-  specializedManga = false, mangaQuality?: MangaOcrQuality, continuous = false,
+  specializedManga = false, mangaQuality?: MangaOcrQuality, continuous = false, webtoon = false,
 ): Promise<void> {
   if (!Number.isInteger(tabId) || !OCR_LANGUAGES.includes(language) ||
       !['image', 'manga-rtl', 'manga-ltr'].includes(mode)) throw new Error('圖片翻譯設定無效');
@@ -114,7 +117,10 @@ export async function startImageSelection(
     fastManga: automatic && mode !== 'image' && language === 'jpn_vert' && fastManga,
     specializedManga: mode !== 'image' && language === 'jpn_vert' && specializedManga,
     mangaQuality: mode !== 'image' && language === 'jpn_vert' ? mangaQuality : undefined,
-    continuous: automatic && mode !== 'image' && language === 'jpn_vert' && continuous,
+    // Webtoon readers (mode 'image' + kor) also get continuous mode so the
+    // scanner can pre-translate images below the viewport.
+    continuous: automatic && continuous && (mode !== 'image' ? language === 'jpn_vert' : webtoon),
+    webtoon: webtoon && mode === 'image',
   };
   const key = selectionKey(tabId);
   await chrome.storage.session.set({ [key]: selection });
@@ -168,7 +174,7 @@ export async function stopImageSelection(token: string, sender: chrome.runtime.M
 }
 
 export async function captureImage(
-  payload: { token: string; box: ImageBox; imageData?: string; imageUrl?: string; prefetch?: boolean },
+  payload: { token: string; box: ImageBox; imageData?: string; imageUrl?: string; prefetch?: boolean; offscreen?: boolean },
   sender: chrome.runtime.MessageSender,
   onFirstPass?: (blocks: ImageText[], mode: ImageMode, wholeImage: boolean) => void,
 ): Promise<{ blocks: ImageText[]; mode: ImageMode; wholeImage?: boolean; ocrFallback?: boolean }> {
@@ -203,7 +209,12 @@ export async function captureImage(
     }
     const original = imageData ?? (selection.automatic && typeof payload.imageUrl === 'string'
       ? await fetchDisplayedImage(payload.imageUrl, tabId, sender.documentId) : undefined);
-    const screenshot = original ?? await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
+    // Offscreen prefetch must never translate a viewport screenshot of the
+    // wrong image — fail the image instead of mis-placing its markers.
+    let screenshot: string;
+    if (original) screenshot = original;
+    else if (payload.offscreen) throw new Error('無法下載預翻譯圖片');
+    else screenshot = await chrome.tabs.captureVisibleTab(windowId, { format: 'png' });
     const [after] = await chrome.tabs.query({ active: true, windowId });
     if (after?.id !== tabId || after.url !== sender.url || switched) throw new Error('擷取時分頁已切換，請重新框選');
     if (!payload.prefetch) void chrome.tabs.sendMessage(tabId, { type: 'IMAGE_CAPTURED', token: selection.token },

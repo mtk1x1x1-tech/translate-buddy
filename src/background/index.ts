@@ -9,8 +9,9 @@ import type {
   LanguageCode,
   EngineId,
   GlossaryEntry,
+  UserPreferences,
 } from '../shared/types';
-import { DEFAULT_PREFERENCES, resolveSystemPrompt, AI_EXPERTS } from '../shared/types';
+import { DEFAULT_PREFERENCES, resolveSystemPrompt, AI_EXPERTS, ENGINE_CONFIGS } from '../shared/types';
 import { applyGlossaryReplacements } from '../shared/utils';
 import { pagePayload, readSiteSettings } from '../shared/page-settings';
 import { initStorage, getPreferences, updatePreferences, addHistoryEntry, incrementEngineUsage, incrementEngineError, getUser, getGlossaries } from '../shared/storage';
@@ -20,8 +21,8 @@ import { generateId, extractDomain } from '../shared/utils';
 import { captureImage, startImageSelection, stopImageSelection } from './image';
 import { MANGA_CLOUD_REVIEW_KEY, MANGA_OFFLINE_KEY } from '../shared/manga-offline';
 import {
-  cleanMangaTranslation, mangaLaunch, mangaSettings, IMAGE_SETTINGS_KEYS,
-  type ImageMode, type ImageText, type MangaOcrQuality, type OcrLanguage,
+  cleanMangaTranslation, mangaLaunch, mangaSettings, IMAGE_SETTINGS_KEYS, KDRAMA_TONE_PROMPT,
+  type ImageMode, type ImageText, type ImageTone, type MangaOcrQuality, type OcrLanguage,
 } from '../shared/image';
 // ★ 付費牆已停用：hasPremiumEngine / getCurrentTier 一律回傳「開放」，僅保留 API 相容性。
 
@@ -144,6 +145,7 @@ async function startMangaTranslation(tab: chrome.tabs.Tab): Promise<void> {
   await startImageSelection(
     tab.id, launch.language, launch.mode, undefined,
     launch.automatic, launch.fastManga, launch.specializedManga, launch.quality, launch.continuous,
+    launch.webtoon === true,
   );
 }
 
@@ -397,21 +399,26 @@ const messageHandlers: Record<string, MessageHandler> = {
 
   'START_IMAGE_SELECTION': async (payload: {
     tabId: number; language: OcrLanguage; mode: ImageMode; automatic?: boolean; fastManga?: boolean; specializedManga?: boolean;
-    mangaQuality?: MangaOcrQuality; continuous?: boolean;
+    mangaQuality?: MangaOcrQuality; continuous?: boolean; webtoon?: boolean;
   }) => {
     await startImageSelection(payload.tabId, payload.language, payload.mode, undefined,
       payload.automatic === true, payload.fastManga === true, payload.specializedManga === true, payload.mangaQuality,
-      payload.continuous === true);
+      payload.continuous === true, payload.webtoon === true);
     // Manga always uses jpn_vert internally — don't let it overwrite the generic image language.
     if (payload.mode === 'image') await chrome.storage.local.set({ imageOcrLanguage: payload.language });
   },
   'STOP_AUTO_IMAGE': (payload, sender) => stopImageSelection(payload.token, sender),
   'CAPTURE_IMAGE_REGION': async (payload, sender) => {
     const [prefs, offlineSettings] = await Promise.all([
-      getPreferences(), chrome.storage.local.get([MANGA_OFFLINE_KEY, MANGA_CLOUD_REVIEW_KEY]),
+      getPreferences(), chrome.storage.local.get([MANGA_OFFLINE_KEY, MANGA_CLOUD_REVIEW_KEY, 'imageTone']),
     ]);
     const preferOffline = offlineSettings[MANGA_OFFLINE_KEY] === true && prefs.targetLanguage === 'zh-TW';
     const cloudReview = preferOffline && offlineSettings[MANGA_CLOUD_REVIEW_KEY] === true;
+    const tone: ImageTone = offlineSettings.imageTone === 'kdrama' ? 'kdrama' : 'off';
+    // 韓劇語氣只有 LLM 引擎（支援 system prompt）做得到：預設引擎是純機器翻譯時，
+    // 改送第一個已設定好的 LLM 引擎；找不到就維持原引擎（語氣要求會被忽略）。
+    const toneEngine = tone === 'kdrama' && !isLlmEngine(prefs.defaultEngine)
+      ? await resolveLlmEngine(prefs) : undefined;
     let usedOffline = false;
     let usedCloud = false;
     const translate = async (
@@ -435,10 +442,12 @@ const messageHandlers: Record<string, MessageHandler> = {
         usedCloud = true;
         ({ translations } = await handleTranslateBatch({
           texts, sourceLang, targetLang: prefs.targetLanguage, skipEngines,
-        }, mode === 'image' ? undefined : [
+          ...(engine === 'auto' && toneEngine ? { engine: toneEngine } : {}),
+        }, [
           resolveSystemPrompt(prefs),
           'Translate manga dialogue into natural, concise speech. Keep one output line per bubble, in order. Use nearby lines for context. Do not invent extra dialogue or explanations.',
-        ].join('\n')));
+          tone === 'kdrama' ? KDRAMA_TONE_PROMPT : '',
+        ].filter(Boolean).join('\n')));
       }
       return blocks.map((block, i) => block.vertical
         ? cleanMangaTranslation(translations[i], block.text, prefs.targetLanguage)
@@ -639,6 +648,35 @@ async function handleTranslateText(
     await incrementEngineError(payload.engine);
     throw error;
   }
+}
+
+// ============ LLM Engine Resolution (韓劇語氣) ============
+
+/** Engines that honour system prompts — the only ones that can apply a tone. */
+const LLM_PROTOCOLS: readonly string[] = ['openai', 'anthropic', 'gemini', 'custom'];
+
+function isLlmEngine(id: EngineId | undefined): boolean {
+  return !!id && (LLM_PROTOCOLS.includes(id) || id.startsWith('user-'));
+}
+
+/** First configured, visible LLM engine. Builtin engines only count when their
+ * API key is present; user profiles (Ollama / LM Studio) treat keys as optional. */
+function resolveLlmEngine(prefs: UserPreferences): EngineId | undefined {
+  const keyNeeded = (id: EngineId): boolean =>
+    (ENGINE_CONFIGS as Record<string, { requiresApiKey?: boolean } | undefined>)[id]?.requiresApiKey === true;
+  const usable = (id: EngineId): boolean => {
+    if (!(prefs.hiddenEngines ?? []).includes(id)) {
+      if (!keyNeeded(id) || (prefs.engineConfigs?.[id] as { apiKey?: string } | undefined)?.apiKey) return true;
+    }
+    return false;
+  };
+  for (const id of [prefs.defaultEngine, ...(prefs.fallbackEngines ?? [])]) {
+    if (isLlmEngine(id) && usable(id)) return id;
+  }
+  for (const id of Object.keys(prefs.engineConfigs ?? {}) as EngineId[]) {
+    if (isLlmEngine(id) && usable(id)) return id;
+  }
+  return undefined;
 }
 
 async function handleTranslateBatch(
