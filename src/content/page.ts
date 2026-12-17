@@ -11,10 +11,13 @@ import type {
   TranslatePagePayload,
   PageTextSegment,
   Glossary,
+  UserPreferences,
 } from '../shared/types';
 import { nearbyTranslationContext, pagePayload, readSiteSettings, type PageStatus } from '../shared/page-settings';
 import { pickPageSection } from './page-section';
 import { translationBatchSize } from '../shared/engine-settings';
+import { digest, readCachedPages, saveCachedPage } from '../shared/page-cache';
+import { learnTerms, pageRules, qualityIssue } from './page-rules';
 import { translateGoogleText, cancelGoogleRequests, googleCooldownMs, hydrateGoogleCooldown } from './google-client';
 import {
   generateId,
@@ -63,6 +66,8 @@ const NON_TRANSLATABLE_SELECTOR =
 const MIN_TRANSLATABLE_LENGTH = 2;
 const MAX_TRANSLATABLE_LENGTH = 5000;
 const PAGE_CHROME = 'nav, aside, [role="navigation"], [role="complementary"], [role="banner"], [role="contentinfo"], #comments, footer';
+const site = pageRules(location.hostname);
+const OWN_UI = '[data-it-translation-node], .it-selection-popup, #it-pill, #it-pill-toast, .it-subtitle-overlay, .it-sub-settings';
 
 // ============ State ============
 
@@ -79,6 +84,12 @@ interface TranslationState {
   selector?: string;
   glossaryId?: string | null;
   aiContext: boolean;
+  autoTerms: boolean;
+  terms: Set<string>;
+  counts: Map<string, number>;
+  route: string;
+  cacheScope?: string;
+  hasFallback: boolean;
   /** On-demand mode: only segments the reader scrolled to are translated. */
   onDemand: boolean;
   segments: Map<string, PageTextSegment>;
@@ -141,7 +152,8 @@ function isTranslatableNode(node: Text): boolean {
   const parent = node.parentElement;
   if (!parent) return false;
   if (WALKER_FILTER_TAGS.has(parent.tagName)) return false;
-  if (parent.closest('[contenteditable="true"]')) return false;
+  if (parent.closest(OWN_UI) || parent.closest('[contenteditable]:not([contenteditable="false"]), [role="textbox"], pre, code, button, svg, script, style, textarea, [translate="no"]')) return false;
+  if (site && parent.closest(site.skip)) return false;
   if (parent.closest('.it-translation-inline, .it-translation-block')) return false;
   if (parent.getAttribute('data-it-translated')) return false;
 
@@ -164,23 +176,26 @@ function sectionRoot(selector?: string): Element | null {
   } catch { return null; }
 }
 
-function collectSegments(): PageTextSegment[] {
+function collectSegments(changed?: Element): PageTextSegment[] {
   const segments: PageTextSegment[] = [];
   const mainOnly = state?.scope === 'main';
   if (mainOnly && window !== window.top) return segments;
-  const candidates = mainOnly ? Array.from(document.querySelectorAll('main, [role="main"], article'))
+  const useRule = site && (site.chat || (mainOnly && document.querySelector(site.body)));
+  const candidates = mainOnly && !useRule ? Array.from(document.querySelectorAll('main, [role="main"], article'))
     .filter(element => !element.closest(PAGE_CHROME) && isElementVisible(element)) : [];
-  const root = state?.scope === 'section' ? sectionRoot(state.selector)
+  const scope = state?.scope === 'section' ? sectionRoot(state.selector)
     : candidates.find(element => !element.matches('article')) ??
       (candidates.length === 1 ? candidates[0] : document.body);
-  if (!root) return segments;
+  if (!scope || (changed && !scope.contains(changed) && !changed.contains(scope))) return segments;
+  const root = changed && scope.contains(changed) ? changed : scope;
 
   const walker = document.createTreeWalker(
     root,
     NodeFilter.SHOW_TEXT,
     {
       acceptNode(node) {
-        const skip = mainOnly && node.parentElement?.closest(PAGE_CHROME + ', body > header');
+        const skip = useRule ? !node.parentElement?.closest(site!.body)
+          : mainOnly && node.parentElement?.closest(PAGE_CHROME + ', body > header');
         return !skip && isTranslatableNode(node as Text) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       },
     }
@@ -204,7 +219,8 @@ function collectSegments(): PageTextSegment[] {
 
     // Merge inline ancestors up to the block-level parent
     let blockParent = parent;
-    while (blockParent !== root && blockParent.parentElement && INLINE_TAGS.has(blockParent.tagName)) {
+    while (blockParent !== scope && blockParent.parentElement && INLINE_TAGS.has(blockParent.tagName)
+        && !(useRule && blockParent.matches(site!.body))) {
       blockParent = blockParent.parentElement;
     }
     if (blockParent.closest('[data-it-translated]')) continue;
@@ -304,9 +320,15 @@ async function translatePage(payload: TranslatePagePayload): Promise<void> {
       chrome.storage.local.get('preferences', (r) => resolve(r ?? {}))
     );
     if (state !== run || !run.active) return;
-    const gw2 = (stored2.preferences ?? {}) as { engineConfigs?: Record<string, EngineConfig> };
+    const gw2 = (stored2.preferences ?? {}) as Partial<UserPreferences>;
     const config = gw2.engineConfigs?.[state.engine];
     state.engineConfig = { endpoint: config?.endpoint, batchSize: translationBatchSize(config?.batchSize) };
+    run.autoTerms = gw2.autoTerms !== false;
+    run.hasFallback = gw2.fallbackEngines?.some(id => id !== run.engine && !gw2.hiddenEngines?.includes(id)) ?? false;
+    if (gw2.pageCache !== false && !site?.chat && !chrome.extension?.inIncognitoContext && crypto.subtle) {
+      run.cacheScope = await digest([location.origin, run.engine, config?.endpoint, config?.model, config?.temperature,
+        run.sourceLang, run.targetLang, run.displayMode, run.glossary, gw2.aiExpert, gw2.customPrompt, run.autoTerms]);
+    }
   } catch {
     // endpoint override optional
   }
@@ -348,6 +370,7 @@ function enqueueByViewportPriority(segments: PageTextSegment[]): void {
   if (!state) return;
   const visible: PageTextSegment[] = [];
   for (const seg of segments) {
+    if (state.autoTerms) learnTerms(seg.text, state.counts, state.terms, state.glossary ?? []);
     if (isInViewport(seg.element)) {
       visible.push(seg);
     } else {
@@ -355,7 +378,8 @@ function enqueueByViewportPriority(segments: PageTextSegment[]): void {
     }
   }
   // 由上而下翻譯當下畫面
-  visible.sort((a, b) => a.bounds.top - b.bounds.top);
+  const near = (s: PageTextSegment) => Number(s.bounds.bottom <= 0 || s.bounds.top >= window.innerHeight);
+  visible.sort((a, b) => near(a) - near(b) || a.bounds.top - b.bounds.top);
   for (const seg of visible) {
     state.deferred.delete(seg.id);
     state.queue.push(seg.id);
@@ -374,19 +398,19 @@ function ensureIntersectionObserver(): void {
   state.intersectionObserver = new IntersectionObserver(
     (entries) => {
       if (!state?.active) return;
+      const promoted: string[] = [];
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const id = (entry.target as HTMLElement).dataset.itId;
         if (id && state.deferred.has(id)) {
           state.deferred.delete(id);
           state.intersectionObserver?.unobserve(entry.target);
-          if (!state.queue.includes(id)) {
-            const prevIdx = state.queue.indexOf(id);
-            if (prevIdx >= 0) state.queue.splice(prevIdx, 1);
-            state.queue.unshift(id);
-            processQueue();
-          }
+          if (!state.queue.includes(id)) promoted.push(id);
         }
+      }
+      if (promoted.length) {
+        state.queue.unshift(...promoted);
+        void processQueue();
       }
     },
     { rootMargin: `${VIEWPORT_MARGIN}px 0px ${VIEWPORT_MARGIN}px 0px` }
@@ -402,11 +426,12 @@ function ensureIntersectionObserver(): void {
 function promoteDeferredIfIdle(): void {
   if (!state || state.onDemand || state.deferred.size === 0) return;
   if (state.queue.length > 0) return;
-  const ids = [...state.deferred];
-  state.deferred.clear();
-  for (const id of ids) {
+  // Keep the rest observed: a jump down the page must still promote it.
+  for (const id of state.deferred) {
+    state.deferred.delete(id);
     state.intersectionObserver?.unobserve(state.segments.get(id)?.element ?? document.body);
     state.queue.push(id);
+    if (state.queue.length >= 8) break;
   }
 }
 
@@ -436,6 +461,11 @@ function createInitialState(payload: TranslatePagePayload): TranslationState {
     selector: payload.selector,
     glossaryId: payload.glossaryId,
     aiContext: payload.aiContext === true,
+    autoTerms: false,
+    terms: new Set(),
+    counts: new Map(),
+    route: location.pathname,
+    hasFallback: false,
     onDemand: payload.onDemand === true,
     segments: new Map(),
     translatedCount: 0,
@@ -462,7 +492,12 @@ async function processQueue(): Promise<void> {
     // rate-limiting us we fall back to Bing, which is happy with several texts
     // per message — so batch normally and cap total in-flight requests at ~24.
     const parallelism = google ? Math.min(20, size) : 1;
+    let slots = parallelism;
+    let fast = 0;
+    const workers: Promise<void>[] = [];
+    let running = 0;
     const worker = async () => {
+      running++;
       let completed = 0;
       while (state === run && run.active) {
         promoteDeferredIfIdle();
@@ -484,14 +519,28 @@ async function processQueue(): Promise<void> {
         const batch = run.queue.splice(0, batchSize)
           .map(id => run.segments.get(id))
           .filter((s): s is PageTextSegment => !!s && isElementVisible(s.element));
-        if (batch.length) await translateBatch(batch);
+        if (batch.length) {
+          const start = performance.now();
+          await translateBatch(batch);
+          if (google && !cooling && (googleCooldownMs() || performance.now() - start > 4000)) {
+            slots = Math.max(1, Math.floor(slots / 2));
+            fast = 0;
+          } else if (google && slots < parallelism && performance.now() - start < 1200 && ++fast >= 4) {
+            fast = 0;
+            slots++;
+          }
+        }
+        if (running > slots) break;
+        if (running < slots && run.queue.length && state === run && run.active) workers.push(worker());
         // Cached results still yield so scrolling and cancellation stay responsive.
         if (++completed % 8 === 0) await new Promise(r => setTimeout(r, 0));
       }
+      running--;
     };
     // Google 逐段送出（避免句子配對錯位），所以「每批段數」對它等於
     // 同時請求數；上限 20 避免免費端點一次湧入過多請求。
-    await Promise.all(Array.from({ length: parallelism }, worker));
+    for (let i = 0; i < parallelism; i++) workers.push(worker());
+    for (const task of workers) await task;
   } finally {
     run.processing = false;
     if (state === run) publishStatus();
@@ -541,10 +590,9 @@ const MARKER_SAFE_ENGINES = new Set(['google', 'bing', 'deepl', 'youdao', 'caiyu
  * Tolerant on purpose: Google usually returns `\uE000<idx>` with the trailing
  * `\uE001` replaced or dropped, and may duplicate the index char. Any residual
  * PUA characters are stripped from the chunk before it reaches the page.
- * Missing markers (engine merged/dropped them) leave that node untranslated
- * instead of corrupting the page.
+ * Reject partial or reordered mappings before writing any node.
  */
-function splitNodeMarkers(restored: string): Map<number, string> {
+function splitNodeMarkers(restored: string, expected: number): Map<number, string> | null {
   const chunks = new Map<number, string>();
   const pieces = restored.split(/(\uE000[\uE200-\uF8FF]\uE001?)/);
   let pendingIdx: number | null = null;
@@ -553,18 +601,21 @@ function splitNodeMarkers(restored: string): Map<number, string> {
     const mm = piece.match(/^\uE000([\uE200-\uF8FF])\uE001?$/);
     if (mm) {
       pendingIdx = mm[1].charCodeAt(0) - NODE_MARK_BASE;
+      if (pendingIdx !== chunks.size || pendingIdx >= expected) return null;
       continue;
     }
     if (pendingIdx !== null) {
       // Engine prefix belongs with the first chunk — merge so nothing is lost.
-      chunks.set(pendingIdx, stripPrivateUse(preamble + piece).trim());
+      const text = stripPrivateUse(preamble + piece).trim();
+      if (!text) return null;
+      chunks.set(pendingIdx, text);
       preamble = '';
       pendingIdx = null;
     } else if (chunks.size === 0 && pieces[0] === piece) {
       preamble = stripPrivateUse(piece);
     }
   }
-  return chunks;
+  return chunks.size === expected ? chunks : null;
 }
 
 async function directGoogleTranslate(
@@ -576,6 +627,23 @@ async function directGoogleTranslate(
 ): Promise<string[]> {
   const endpoint = baseUrl ?? GOOGLE_GTX_URL;
   return Promise.all(texts.map(text => translateGoogleText(text, sourceLang, targetLang, endpoint, signal)));
+}
+
+function batchContext(run: TranslationState, batch: PageTextSegment[]) {
+  if (!run.aiContext || MARKER_SAFE_ENGINES.has(run.engine)) return undefined;
+  const neighbor = (element: Element, direction: 'previousElementSibling' | 'nextElementSibling') => {
+    let sibling = element[direction];
+    if (sibling?.hasAttribute('data-it-translation-node')) sibling = sibling[direction];
+    return sibling && isElementVisible(sibling)
+      ? run.segments.get(sibling.getAttribute('data-it-id') ?? '') : undefined;
+  };
+  const before = neighbor(batch[0].element, 'previousElementSibling');
+  const after = neighbor(batch[batch.length - 1].element, 'nextElementSibling');
+  const earlier = before && neighbor(before.element, 'previousElementSibling');
+  const memory = [earlier, before].filter(s => s?.translation)
+    .map(s => `${s!.text.slice(-90)} → ${s!.translation!.slice(-100)}`).join('\n');
+  return [memory && `Previous translations:\n${memory}`,
+    nearbyTranslationContext(document.title, before?.text, after?.text)].filter(Boolean).join('\n').slice(0, 900);
 }
 
 async function translateBatch(batch: PageTextSegment[]): Promise<void> {
@@ -600,23 +668,30 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
   const phG = glossaryMarker;
   const phN = nodeMarker;
   const nodeMaps: Array<Map<number, Text> | null> = [];
+  const originals = batch.map(seg => seg.nodes?.map(n => n.data) ?? []);
+  const context = batchContext(run, batch);
+  const keepTerms = [...run.terms].filter(term => batch.some(s => s.text.includes(term))).slice(0, 32);
+  const dictionary = [...(run.glossary ?? []), ...keepTerms.map(source =>
+    ({ source, target: source, caseSensitive: true, matchWholeWord: true }))];
+  const protect = (text: string) => {
+    for (const entry of dictionary) {
+      const re = glossaryTermRegex(entry);
+      if (!re.test(text)) continue;
+      const idx = phMap.size;
+      phMap.set(idx, entry.target);
+      text = text.replace(re, phG(idx));
+    }
+    return text;
+  };
+  const priority = batch.some(s => isInViewport(s.element, 0)) ? 1
+    : batch.some(s => isInViewport(s.element)) ? 2 : 3;
 
   const sources = batch.map((seg) => {
     const useNodes = run.displayMode === 'replace' && seg.nodes && seg.nodes.length > 0;
     if (useNodes) {
       const map = new Map<number, Text>();
       const parts = seg.nodes!.map((n, ni) => {
-        let t = stripPrivateUse(n.textContent ?? '');
-        if (state!.glossary) {
-          state!.glossary.forEach((entry, _gi) => {
-            const re = glossaryTermRegex(entry);
-            if (re.test(t)) {
-              const idx = phMap.size;
-              phMap.set(idx, entry.target);
-              t = t.replace(re, phG(idx));
-            }
-          });
-        }
+        const t = protect(stripPrivateUse(n.textContent ?? ''));
         map.set(ni, n);
         return phN(ni) + ' ' + t;
       });
@@ -624,18 +699,7 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
       return parts.join(' ');
     }
     nodeMaps.push(null);
-    let t = seg.text;
-    if (state!.glossary) {
-      state!.glossary.forEach((entry, _gi) => {
-        const re = glossaryTermRegex(entry);
-        if (re.test(t)) {
-          const idx = phMap.size;
-          phMap.set(idx, entry.target);
-          t = t.replace(re, phG(idx));
-        }
-      });
-    }
-    return t;
+    return protect(seg.text);
   });
 
   try {
@@ -643,15 +707,28 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
     let directTranslatedAny = false;
     let actualEngine = run.engine;
     const perNodeTranslations: Array<Map<number, string> | null> = new Array(batch.length).fill(null);
+    const keys = run.cacheScope ? await Promise.all(batch.map((seg, i) =>
+      digest([run.cacheScope, originals[i], seg.text, context, keepTerms.filter(t => seg.text.includes(t))]))).catch(() => []) : [];
+    const hits = await readCachedPages(keys).catch(() => []);
+    if (state !== run || !run.active) return;
+    const missing: number[] = [];
+    batch.forEach((seg, i) => {
+      const parts = hits[i];
+      if (!parts || parts.length !== (nodeMaps[i]?.size ?? 1) || qualityIssue(seg.text, parts.join(' '), run.targetLang)) {
+        missing.push(i);
+      } else if (nodeMaps[i]) {
+        perNodeTranslations[i] = new Map(parts.map((part, j) => [j, part]));
+      } else translations[i] = parts[0];
+    });
 
     // Primary path: free Google engine translates DIRECTLY from this page —
     // no service-worker round-trip, nothing to wake up, no channel to break.
     // Skipped while Google is rate-limiting this IP (direct 429 → fallback).
     const googleCooling = state.engine === 'google' && googleCooldownMs() > 0;
-    if (state.engine === 'google' && !googleCooling) {
+    if (missing.length && state.engine === 'google' && !googleCooling) {
       try {
         const raw = await directGoogleTranslate(
-          sources,
+          missing.map(i => sources[i]),
           state.targetLang,
           state.sourceLang,
           state.engineConfig?.endpoint,
@@ -673,25 +750,41 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
             }
           );
 
-        raw.forEach((out, bi) => {
+        for (const [position, out] of raw.entries()) {
+          const bi = missing[position];
           const restored = glossaryRestore(out);
           const nodeMap = nodeMaps[bi];
           if (nodeMap) {
             // Replace mode: per-node split on the PUA index markers. If the
             // engine dropped them entirely, still SHOW the block translation
             // (appended) instead of silently leaving the paragraph untouched.
-            const chunks = splitNodeMarkers(restored);
-            if (chunks.size > 0) {
+            const chunks = splitNodeMarkers(restored, nodeMap.size);
+            if (chunks) {
               perNodeTranslations[bi] = chunks;
             } else {
               translations[bi] = stripPrivateUse(restored);
+              // Keep direct retries on the same endpoint with the same
+              // glossary. Sequential calls stay within this worker's slot.
+              if (nodeMap.size > 1 && nodeMap.size <= 32) {
+                const pieces = sources[bi].split(/\uE000[\uE200-\uF8FF]\uE001 /).slice(1);
+                const repaired = new Map<number, string>();
+                for (const [i, piece] of pieces.entries()) {
+                  const value = await translateGoogleText(piece.trim(), run.sourceLang, run.targetLang,
+                    run.engineConfig?.endpoint ?? GOOGLE_GTX_URL, run.abort.signal).catch(() => '');
+                  if (state !== run || !run.active) return;
+                  const text = stripPrivateUse(glossaryRestore(value)).trim();
+                  if (!text) break;
+                  repaired.set(i, text);
+                }
+                if (repaired.size === nodeMap.size) perNodeTranslations[bi] = repaired;
+              }
             }
             directTranslatedAny = true;
           } else {
             translations[bi] = stripPrivateUse(restored);
             directTranslatedAny = true;
           }
-        });
+        }
       } catch (directError) {
         if (state !== run || !run.active) return;
         // The page cannot read a cross-origin 429, so the background decides
@@ -706,14 +799,8 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
     // LLM engines get plain text (markers would confuse them); machine-
     // translation engines keep the per-node markers so replace mode can still
     // swap text nodes without destroying links.
-    if (!directTranslatedAny) {
+    if (missing.length && !directTranslatedAny) {
       const useMarkers = MARKER_SAFE_ENGINES.has(state.engine) && nodeMaps.some(Boolean);
-      const neighbor = (element: Element, direction: 'previousElementSibling' | 'nextElementSibling') => {
-        let sibling = element[direction];
-        if (sibling?.hasAttribute('data-it-translation-node')) sibling = sibling[direction];
-        return sibling && isElementVisible(sibling)
-          ? run.segments.get(sibling.getAttribute('data-it-id') ?? '')?.text : undefined;
-      };
       const response = await sendMessage<{
         ok: boolean;
         data?: { translations: string[]; engine?: EngineId };
@@ -722,23 +809,22 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
         type: 'TRANSLATE_BATCH',
         payload: {
           texts: useMarkers
-            ? batch.map((seg, bi) => {
+            ? missing.map(bi => {
+                const seg = batch[bi];
                 const map = nodeMaps[bi];
                 if (!map) return seg.text;
                 return [...map.entries()]
                   .map(([ni, node]) => `${nodeMarker(ni)} ${stripPrivateUse(node.textContent ?? '')}`)
                   .join(' ');
               })
-            : batch.map((s) => s.text),
+            : missing.map(i => batch[i].text),
           sourceLang: state.sourceLang,
           targetLang: state.targetLang,
           engine: state.engine,
           engineConfig: state.engineConfig,
           glossaryId: run.glossaryId,
-          context: run.aiContext && !MARKER_SAFE_ENGINES.has(run.engine)
-            ? nearbyTranslationContext(document.title, neighbor(batch[0].element, 'previousElementSibling'),
-                neighbor(batch[batch.length - 1].element, 'nextElementSibling'))
-            : undefined,
+          priority,
+          context, keepTerms,
         },
       });
       if (state !== run || !run.active) return;
@@ -747,10 +833,12 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
         throw new Error(response.error?.message ?? 'Translation failed');
       }
       actualEngine = response.data.engine ?? run.engine;
-      response.data.translations.forEach((t, bi) => {
+      response.data.translations.forEach((t, position) => {
+        const bi = missing[position];
+        if (bi === undefined) return;
         if (useMarkers && nodeMaps[bi]) {
-          const chunks = splitNodeMarkers(String(t));
-          if (chunks.size > 0) {
+          const chunks = splitNodeMarkers(String(t), nodeMaps[bi]!.size);
+          if (chunks) {
             perNodeTranslations[bi] = chunks;
           } else {
             // Markers lost — fall back to whole-block inline append.
@@ -764,10 +852,73 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
       });
     }
 
+    // A damaged marker stream cannot safely identify links. Retry once with
+    // independent plain texts; retain the inline fallback if recovery fails.
+    for (const [bi, nodes] of nodeMaps.entries()) {
+      if (directTranslatedAny || !nodes || perNodeTranslations[bi] || !translations[bi] ||
+          !MARKER_SAFE_ENGINES.has(actualEngine) || nodes.size < 2 || nodes.size > 32) continue;
+      const repair = await sendMessage<{ ok: boolean; data?: { translations: string[]; engine: EngineId } }>({
+        type: 'TRANSLATE_BATCH',
+        payload: { texts: originals[bi].map(stripPrivateUse), sourceLang: run.sourceLang,
+          targetLang: run.targetLang, engine: actualEngine, glossaryId: run.glossaryId, priority },
+      }).catch(() => null);
+      if (state !== run || !run.active) return;
+      const parts = repair?.ok && repair.data?.translations;
+      if (parts && parts.length === nodes.size && parts.every(t => stripPrivateUse(t).trim())) {
+        perNodeTranslations[bi] = new Map(parts.map((t, i) => [i, stripPrivateUse(t)]));
+        actualEngine = repair!.data!.engine;
+      }
+    }
+
+    const used = batch.map(() => run.engine);
+    for (const i of missing) {
+      used[i] = actualEngine;
+      const seg = batch[i];
+      if (run.segments.get(seg.id) !== seg || !seg.element.isConnected) continue;
+      const parts = perNodeTranslations[i];
+      let issue = qualityIssue(seg.text, parts ? [...parts.values()].join(' ') : translations[i] ?? '', run.targetLang);
+      if (!issue) continue;
+      // Do not resend a failed whole batch. Retry only this segment, then
+      // allow the configured fallback chain to bypass the suspect engine.
+      const texts = nodeMaps[i] && originals[i].length <= 32 ? originals[i].map(stripPrivateUse) : [seg.text];
+      const attempts = missing.length > 1 || parts || directTranslatedAny ? [false] : [];
+      if (run.hasFallback && actualEngine === run.engine) attempts.push(true);
+      for (const fallback of attempts) {
+        const reply = await sendMessage<{ ok: boolean; data?: { translations: string[]; engine: EngineId } }>({
+          type: 'TRANSLATE_BATCH',
+          payload: { texts, sourceLang: run.sourceLang, targetLang: run.targetLang,
+            engine: actualEngine, glossaryId: run.glossaryId, context, keepTerms, priority,
+            skipEngines: fallback ? [actualEngine] : [] },
+        }).catch(() => null);
+        if (state !== run || !run.active) return;
+        if (!reply?.ok || !reply.data) break;
+        const repaired = reply.data.translations.map(stripPrivateUse);
+        if (repaired.length !== texts.length || repaired.some(t => !t.trim())) continue;
+        issue = qualityIssue(seg.text, repaired.join(' '), run.targetLang);
+        if (issue) continue;
+        used[i] = reply.data.engine;
+        perNodeTranslations[i] = nodeMaps[i]?.size === repaired.length
+          ? new Map(repaired.map((text, j) => [j, text])) : null;
+        translations[i] = repaired.join(' ');
+        break;
+      }
+      if (issue) {
+        perNodeTranslations[i] = null;
+        translations[i] = null;
+        run.failed.set(seg.id, issue);
+      }
+    }
+
     batch.forEach((seg, bi) => {
-      if (!seg.element.isConnected) return;
+      if (run.segments.get(seg.id) !== seg || !seg.element.isConnected) return;
       const textNodes = nodeMaps[bi];
       const chunks = perNodeTranslations[bi];
+      if (textNodes && [...textNodes].some(([i, node]) =>
+          !seg.element.contains(node) || node.data !== originals[bi][i])) {
+        seg.element.removeAttribute('data-it-translated');
+        seg.element.removeAttribute('data-it-batch');
+        return;
+      }
 
       // Per-node path requires BOTH the node list and the marker-split
       // chunks. null chunks = the direct path failed and the background
@@ -805,7 +956,6 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
             joined += (joined ? ' ' : '') + chunkText;
             any = true;
           }
-          // chunk missing (Google merged/dropped markers) → keep original text
         });
         if (any) {
           seg.isTranslated = true;
@@ -835,13 +985,17 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
       }
     });
 
-    for (const seg of batch) {
-      if (!seg.element.isConnected) continue;
+    for (const [i, seg] of batch.entries()) {
+      if (run.segments.get(seg.id) !== seg || !seg.element.isConnected) continue;
       if (seg.isTranslated) {
         run.failed.delete(seg.id);
-        run.engines.add(actualEngine);
-        if (actualEngine !== run.engine) run.usedFallback = true;
-      } else {
+        run.engines.add(used[i]);
+        if (used[i] !== run.engine) run.usedFallback = true;
+        else if (keys[i] && missing.includes(i) && (!nodeMaps[i] || perNodeTranslations[i])) {
+          const parts = perNodeTranslations[i] ? [...perNodeTranslations[i]!.values()] : [seg.translation!];
+          void saveCachedPage(keys[i], parts).catch(() => {});
+        }
+      } else if (!run.failed.has(seg.id)) {
         run.failed.set(seg.id, '翻譯引擎未回傳此段譯文');
       }
     }
@@ -849,7 +1003,7 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
     if (state !== run || !run.active) return;
     console.error('[IT] Batch translation failed:', error);
     for (const seg of batch) {
-      if (seg.isTranslated || !seg.element.isConnected) continue;
+      if (run.segments.get(seg.id) !== seg || seg.isTranslated || !seg.element.isConnected) continue;
       run.failed.set(seg.id, (error as Error)?.message ?? '翻譯失敗');
       seg.element.removeAttribute('data-it-translated');
       seg.element.removeAttribute('data-it-batch');
@@ -865,6 +1019,7 @@ async function retryFailedSegments(engine?: EngineId): Promise<void> {
   if (!run?.active || run.processing || run.initializing || !run.failed.size) return;
   run.initializing = true;
   if (engine) run.engine = engine;
+  run.cacheScope = undefined;
   publishStatus();
   try {
     const { preferences } = await chrome.storage.local.get('preferences');
@@ -1117,48 +1272,97 @@ async function onPillClick(): Promise<void> {
 
 // ============ Dynamic Content (SPA support) ============
 
-// ============ Dynamic Content (SPA support) ============
-
 function startMutationObserver(): void {
   if (!state || state.mutationObserver) return;
   const run = state;
 
-  const debouncedScan = debounce(() => {
+  const dirty = new Set<Element>();
+  const removed = new Set<Element>();
+  let scheduled = false;
+  const watch = () => run.mutationObserver?.observe(document.body, {
+    childList: true, characterData: true, subtree: true,
+  });
+  const scan = () => {
+    scheduled = false;
     if (state !== run || !run.active) return;
-    const segments = collectSegments();
-    for (const seg of segments) {
-      if (!state.segments.has(seg.id)) {
-        state.segments.set(seg.id, seg);
-        state.queue.push(seg.id);
-      }
+    if (run.route !== location.pathname) {
+      run.route = location.pathname;
+      run.terms.clear();
+      run.counts.clear();
     }
-    if (state.queue.length > 0) processQueue();
-    publishStatus();
-  }, 800);
-
-  state.mutationObserver = new MutationObserver((mutations) => {
-    if (!state?.active) return;
-    // Only react to added nodes with text
-    for (const mutation of mutations) {
-      if (mutation.type === 'childList' && mutation.addedNodes.length > 0) {
-        for (const node of mutation.addedNodes) {
-          if (node.nodeType === Node.ELEMENT_NODE) {
-            const el = node as Element;
-            // Ignore our own translation nodes
-            if (el.closest('[data-it-translation-node], .it-selection-popup')) continue;
-            if (el.querySelector?.('[data-it-translation-node]')) continue;
-            debouncedScan();
-            return;
-          }
+    const segments: PageTextSegment[] = [];
+    // Ignore the writes that restore unchanged pieces of a modified block.
+    run.mutationObserver?.disconnect();
+    try {
+      for (const el of [...removed, ...dirty]) {
+        if (el.isConnected && !dirty.has(el)) continue;
+        const id = el.getAttribute('data-it-id');
+        if (!id) continue;
+        const seg = run.segments.get(id);
+        if (!seg || seg.element !== el) continue;
+        for (const { node, original, written } of seg.nodeRestores ?? []) {
+          if (el.contains(node) && node.data === written) node.data = original;
+        }
+        if (run.displayMode === 'tooltip' && el.getAttribute('title') === seg.translation) el.removeAttribute('title');
+        el.querySelector(`[data-it-translation-node="${id}"]`)?.remove();
+        if (el.nextElementSibling?.getAttribute('data-it-translation-node') === id) el.nextElementSibling.remove();
+        for (const attr of ['data-it-id', 'data-it-translated', 'data-it-batch', 'data-it-inline-pair']) el.removeAttribute(attr);
+        run.segments.delete(id);
+        run.deferred.delete(id);
+        run.failed.delete(id);
+        run.intersectionObserver?.unobserve(el);
+        if (seg.isTranslated) run.translatedCount--;
+      }
+      run.queue = run.queue.filter(id => run.segments.has(id));
+      for (const el of dirty) {
+        if (!el.isConnected) continue;
+        for (const seg of collectSegments(el)) {
+          run.segments.set(seg.id, seg);
+          segments.push(seg);
         }
       }
+    } finally {
+      dirty.clear();
+      removed.clear();
+      watch();
+    }
+    enqueueByViewportPriority(segments);
+    if (state.queue.length > 0) processQueue();
+    publishStatus();
+  };
+
+  state.mutationObserver = new MutationObserver((mutations) => {
+    if (state !== run || !run.active) return;
+    for (const mutation of mutations) {
+      const target = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (!target || target.closest(OWN_UI)) continue;
+      const block = target.closest('[data-it-id]');
+      if (mutation.type === 'characterData') {
+        const seg = block && run.segments.get(block.getAttribute('data-it-id')!);
+        if (seg?.nodeRestores?.some(r => r.node === mutation.target && r.written === r.node.data)) continue;
+        dirty.add(block ?? target);
+        continue;
+      }
+      for (const node of mutation.removedNodes) {
+        if (node instanceof Element) {
+          if (node.matches(OWN_UI)) continue;
+          if (node.hasAttribute('data-it-id')) removed.add(node);
+          node.querySelectorAll('[data-it-id]').forEach(el => removed.add(el));
+        }
+        if (block) dirty.add(block);
+      }
+      for (const node of mutation.addedNodes) {
+        if (node instanceof Element && node.matches(OWN_UI)) continue;
+        if (node instanceof Element || node.nodeType === Node.TEXT_NODE)
+          dirty.add(block ?? (node instanceof Element ? node : target));
+      }
+    }
+    if (!scheduled && (dirty.size || removed.size)) {
+      scheduled = true;
+      window.setTimeout(scan, 250);
     }
   });
-
-  state.mutationObserver.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  watch();
 }
 
 // ============ Selection Popup ============

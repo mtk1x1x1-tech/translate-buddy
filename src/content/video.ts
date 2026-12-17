@@ -8,7 +8,7 @@ import type { LanguageCode, EngineId, SubtitleCue, UserPreferences } from '../sh
 import { sendMessage, downloadText } from '../shared/utils';
 import { availableEngines } from '../shared/engine-settings';
 import { nearbyTranslationContext, readAIContextPreference } from '../shared/page-settings';
-import { backgroundWithOpacity, buildBilingualSrt, endsSentence, sanitizeFileName, stripSoundTags, untranslatedCues } from '../shared/subtitle';
+import { backgroundWithOpacity, buildBilingualSrt, captionAtOrAfter, captionBoundary, endsSentence, groupCaptions, joinFragments, sanitizeFileName, stripSoundTags, untranslatedCues } from '../shared/subtitle';
 import { installXVideoControl } from './x-video';
 import { installVideoShortcut } from './video-shortcut';
 import { fetchYouTubeTimedCues, type YtCue } from './youtube-timedtext';
@@ -540,27 +540,39 @@ function segmentYouTubeCaption(raw: string, smart: boolean): { text: string; rea
   const now = performance.now();
   const previous = youtubeLastRaw;
   youtubeLastRaw = raw;
+  if (!raw && youtubeBuffer) {
+    const text = youtubeBuffer;
+    youtubeBuffer = '';
+    return { text, ready: true };
+  }
   let fresh = raw;
-  if (previous === raw) return { text: youtubeBuffer || raw, ready: false };
+  if (previous === raw) {
+    if (youtubeBuffer && now - youtubeBufferSince >= (smart ? 4000 : 2500)) {
+      const text = youtubeBuffer;
+      youtubeBuffer = '';
+      return { text, ready: true };
+    }
+    return { text: youtubeBuffer, ready: false };
+  }
   if (previous && raw.startsWith(previous)) {
     fresh = raw.slice(previous.length).trim();
   } else if (previous) {
     // The second caption line replaced the first instead of appending to it.
     const seen = new Set(previous.split('\n').map(line => line.trim()).filter(Boolean));
     const kept = raw.split('\n').map(line => line.trim()).filter(line => line && !seen.has(line));
-    if (kept.length) fresh = kept.join(' ');
+    fresh = kept.join(' ');
   }
   if (!fresh) return { text: youtubeBuffer || raw, ready: false };
 
   const starting = !youtubeBuffer;
-  youtubeBuffer = youtubeBuffer ? `${youtubeBuffer} ${fresh}` : fresh;
+  youtubeBuffer = youtubeBuffer ? joinFragments(youtubeBuffer, fresh) : fresh;
   if (starting) youtubeBufferSince = now;
   const words = youtubeBuffer.split(/\s+/).filter(Boolean).length;
   const wait = smart ? 4000 : 2500;
-  if (endsSentence(youtubeBuffer) || (smart && words >= 12) || now - youtubeBufferSince > wait) {
+  if ((smart ? captionBoundary(youtubeBuffer) || words >= 20 || youtubeBuffer.length >= 110
+             : endsSentence(youtubeBuffer)) || now - youtubeBufferSince > wait) {
     const text = youtubeBuffer;
     youtubeBuffer = '';
-    youtubeLastRaw = '';
     return { text, ready: true };
   }
   return { text: youtubeBuffer, ready: false };
@@ -588,12 +600,14 @@ async function tryStartTimedCues(): Promise<boolean> {
   ytVideoCategory = fetched.category || ytVideoCategory;
   applyKaraokeState();
   const filterOn = videoPreferences.videoFilterSoundTags !== false;
-  const cues = fetched.cues
+  const filtered = fetched.cues
     .map(cue => {
       const text = filterOn ? stripSoundTags(cue.text) : cue.text;
       return text ? { ...cue, text } : null;
     })
     .filter((cue): cue is YtCue => cue !== null);
+  const cues = run.youtubeSegment && run.youtubeSmartSegment && !run.karaokeActive
+    ? groupCaptions(filtered) : filtered;
   if (!cues.length) return false;
   clearTimedMode();
   run.timedCues = cues;
@@ -608,8 +622,8 @@ async function tryStartTimedCues(): Promise<boolean> {
     isTranslated: false,
   }));
   run.timedTimer = window.setInterval(timedTick, 120);
-  void timedPrefetch();
   timedTick();
+  void timedPrefetch();
   return true;
 }
 
@@ -628,20 +642,8 @@ function timedTick(): void {
   if (!run?.timedCues || !run.video) return;
   const now = run.video.currentTime;
   const cues = run.timedCues;
-  // 二分找「end > now 的第一個 cue」；其 start 仍大於 now 就是在空檔。
-  // （原本從 -1 起步的掃描永遠不會前進，任何影片都顯示不出來。）
-  let lo = 0;
-  let hi = cues.length - 1;
-  let index = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (cues[mid].end <= now) lo = mid + 1;
-    else {
-      index = mid;
-      hi = mid - 1;
-    }
-  }
-  if (index === -1 || cues[index].start > now) return;
+  const index = captionAtOrAfter(cues, now);
+  if (!cues[index] || cues[index].start > now) return;
   if (index === run.timedIndex) return;
   run.timedIndex = index;
   const cue = cues[index];
@@ -665,22 +667,29 @@ function timedCueIsTargetLanguage(run: SubtitleState): boolean {
   return !!source && source === target;
 }
 
-let timedPrefetchBusy = false;
+const prefetching = new WeakSet<YtCue[]>();
 
 /** 播放位置前 90 秒內還沒翻譯的句子，一次 10 句預先翻譯。 */
 async function timedPrefetch(): Promise<void> {
   const run = subtitleState;
-  if (!run?.timedCues || timedPrefetchBusy) return;
-  timedPrefetchBusy = true;
+  if (!run?.timedCues || prefetching.has(run.timedCues)) return;
+  const track = run.timedCues;
+  prefetching.add(track);
+  const attempted = new Set<number>();
   try {
     for (;;) {
-      if (subtitleState !== run || !run.translationEnabled) return;
+      if (subtitleState !== run || run.timedCues !== track || !run.translationEnabled) return;
       const now = run.video?.currentTime ?? 0;
       const horizon = now + 90;
       const sameLang = timedCueIsTargetLanguage(run);
       const batch: Array<{ id: string; text: string; index: number }> = [];
-      for (let index = 0; index < run.timedCues.length && batch.length < CUE_BATCH_SIZE; index++) {
+      const first = captionAtOrAfter(track, now);
+      if (first === track.length) return;
+      const urgent = track[first].start <= now && !run.cues[first].isTranslated && !attempted.has(first);
+      const limit = urgent ? 1 : CUE_BATCH_SIZE;
+      for (let index = first; index < track.length && batch.length < limit; index++) {
         const cue = run.timedCues[index];
+        if (cue.end <= now || attempted.has(index)) continue;
         if (cue.start > horizon) break;
         if (run.cues[index].isTranslated) continue;
         if (sameLang) {
@@ -702,8 +711,8 @@ async function timedPrefetch(): Promise<void> {
         return false;
       });
       if (pending.length) {
-        const fetched = await translateCueBatch(pending);
-        if (subtitleState !== run) return;
+        const fetched = await translateCueBatch(pending, !urgent);
+        if (subtitleState !== run || run.timedCues !== track) return;
         pending.forEach((item, position) => {
           const translated = fetched.results[position];
           if (translated === null) return;
@@ -713,10 +722,11 @@ async function timedPrefetch(): Promise<void> {
         });
         if (fetched.results.every(result => result === null)) return; // 引擎掛了，別硬敲
       }
-      if (batch.length < CUE_BATCH_SIZE) return; // 視窗內全部處理完
+      if (!batch.length) return;
+      batch.forEach(item => attempted.add(item.index));
     }
   } finally {
-    timedPrefetchBusy = false;
+    prefetching.delete(track);
   }
 }
 
@@ -728,17 +738,15 @@ async function pollSubtitles(): Promise<void> {
   const adapter = getAdapter(subtitleState.platform);
   if (!adapter) return;
 
-  let text = adapter.captureCurrentSubtitle();
-  if (!text) return;
-
+  let text = adapter.captureCurrentSubtitle() ?? '';
   if (videoPreferences.videoFilterSoundTags !== false) text = stripSoundTags(text);
-  if (!text) return;
+  if (!text && !(subtitleState.platform === 'youtube' && subtitleState.youtubeSegment && youtubeBuffer)) return;
 
   if (subtitleState.platform === 'youtube') {
     if (subtitleState.youtubeSegment) {
       const segment = segmentYouTubeCaption(text, subtitleState.youtubeSmartSegment);
       if (!segment.ready) {
-        if (segment.text !== subtitleState.currentText) {
+        if (segment.text && segment.text !== subtitleState.currentText) {
           subtitleState.currentText = segment.text;
           updateOverlay(segment.text, null);
         }
@@ -845,9 +853,10 @@ async function drainCueQueue(): Promise<void> {
   run.translating = true;
   try {
     while (subtitleState === run && run.translationEnabled) {
-      const batch = run.queue.splice(0, CUE_BATCH_SIZE);
+      const current = run.queue.findIndex(item => item.text === run.currentText);
+      const batch = current >= 0 ? run.queue.splice(current, 1) : run.queue.splice(0, CUE_BATCH_SIZE);
       if (!batch.length) return;
-      const { results, error } = await translateCueBatch(batch);
+      const { results, error } = await translateCueBatch(batch, current < 0);
       if (subtitleState !== run) return;
       let requeued = 0;
       batch.forEach((item, index) => {
@@ -927,6 +936,7 @@ function recordCueBoundary(text: string): string | null {
  */
 async function translateCueBatch(
   batch: Array<{ id: string; text: string }>,
+  prefetch = false,
 ): Promise<{ results: Array<string | null>; error: string | null }> {
   const run = subtitleState;
   const results: Array<string | null> = new Array(batch.length).fill(null);
@@ -971,6 +981,7 @@ async function translateCueBatch(
       type: 'TRANSLATE_SUBTITLES',
       payload: {
         cues: pending.map(index => ({ id: String(index), text: batch[index].text })),
+        prefetch,
         targetLang: run.targetLang,
         engine: run.engine,
         context,

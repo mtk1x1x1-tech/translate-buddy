@@ -108,6 +108,21 @@ const run = async () => {
   assert.deepStrictEqual(calls, ['seg1\nseg2\nseg3', 'seg4\nseg5\nseg6', 'seg1', 'seg2', 'seg3']);
   assert.deepStrictEqual(manga.translations.map(t => t.translated), texts.map(text => `T:${text}`));
 
+  // The first half is valid; only the malformed second half needs single calls.
+  const custom = getEngine('custom');
+  await custom.initialize({ endpoint: 'https://mock.local/v1' });
+  const requests = [];
+  global.fetch = async (_url, options) => {
+    const lines = JSON.parse(options.body).messages.at(-1).content.split('\n');
+    requests.push(lines.length);
+    const content = lines.length > 3 || (lines.length > 1 && lines[0] === 'seg4')
+      ? 'truncated' : lines.map(line => `T:${line}`).join('\n');
+    return { ok: true, json: async () => ({ choices: [{ message: { content } }] }) };
+  };
+  const split = await custom.translate({ text: texts, sourceLang: 'en', targetLang: 'zh-TW', engine: 'custom' });
+  assert.deepStrictEqual(requests, [6, 3, 3, 1, 1, 1]);
+  assert.deepStrictEqual(split.translations.map(t => t.translated), texts.map(text => `T:${text}`));
+
   // ---- 2. LLM output reordered (its `index` is the OUTPUT position) ----
   const reordered = alignTranslations(['a', 'b', 'c'], [
     { original: 'c', translated: 'C', index: 0 },

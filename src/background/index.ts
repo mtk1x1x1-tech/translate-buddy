@@ -636,7 +636,7 @@ async function handleTranslateText(
   };
 
   try {
-    const response = await translateWithFallback(request, prefs.fallbackEngines);
+    const response = await translateWithFallback({ ...request, priority: 0 }, prefs.fallbackEngines);
 
     // Record usage
     const chars = Array.isArray(payload.text) ? payload.text.join('').length : payload.text.length;
@@ -689,6 +689,8 @@ async function handleTranslateBatch(
     glossaryId?: string | null;
     /** Engines the page already proved unusable for this request (e.g. its own fetch was blocked). */
     skipEngines?: EngineId[];
+    priority?: number;
+    keepTerms?: string[];
     context?: string;
   },
   mangaPrompt?: string,
@@ -699,10 +701,16 @@ async function handleTranslateBatch(
   const engine = payload.engine ?? prefs.defaultEngine;
 
   // Auto-attach the active glossary (terminology consistency)
-  const glossary = await loadActiveGlossary(payload.glossaryId);
+  const saved = await loadActiveGlossary(payload.glossaryId);
+  const keep = Array.isArray(payload.keepTerms) ? payload.keepTerms.slice(0, 32)
+    .filter(term => typeof term === 'string' && /^[A-Za-z0-9]{2,32}(?: [A-Za-z]{2,21}){0,2}$/.test(term)
+      && payload.texts.some(text => text.includes(term)))
+    .map(source => ({ source, target: source, caseSensitive: true, matchWholeWord: true })) : [];
+  const glossary = keep.length ? [...(saved ?? []), ...keep] : saved;
 
   const request: TranslationRequest = {
     text: payload.texts,
+    priority: payload.priority === 3 || payload.priority === 2 ? payload.priority : 1,
     sourceLang: payload.sourceLang ?? prefs.sourceLanguage,
     targetLang: payload.targetLang ?? prefs.targetLanguage,
     engine,
@@ -789,6 +797,7 @@ async function handleTranslateSubtitles(
     engine?: EngineId;
     videoDurationMin?: number;
     selectedEngineOnly?: boolean;
+    prefetch?: boolean;
     context?: string;
   }
 ): Promise<{ translations: Array<{ id: string; translated: string }> }> {
@@ -799,6 +808,7 @@ async function handleTranslateSubtitles(
   // Subtitles benefit from context - translate in batches with surrounding context
   const response = await translateWithFallback({
     text: payload.cues.map(c => c.text),
+    priority: payload.prefetch ? 2 : 0,
     sourceLang: payload.sourceLang ?? 'auto',
     targetLang: payload.targetLang,
     engine,

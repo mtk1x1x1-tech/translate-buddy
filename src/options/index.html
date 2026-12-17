@@ -65,7 +65,16 @@
           </div>
           <div class="field field-checkbox">
             <label><input type="checkbox" id="pref-ai-context"> 預設啟用 AI 上下文翻譯</label>
-            <p class="hint">網頁、PDF、電子書及字幕會把少量相鄰文字交給 AI 參考。可在側邊欄為個別網站調整。</p>
+            <p class="hint">網頁會參考標題、相鄰原文與前段譯文。PDF、電子書及字幕也會提供少量上下文。可在側邊欄為個別網站調整。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-auto-terms"> 網頁自動保留專有名詞</label>
+            <p class="hint">辨識英文縮寫、產品名稱及重複出現的英文人名與地名。自訂術語優先，離開網頁即清除。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-page-cache"> 跨次瀏覽重用網頁譯文</label>
+            <p class="hint">譯文儲存在本機，14 天內可重用，最多 1,024 筆。Discord 和無痕視窗不寫入。</p>
+            <button type="button" id="clear-page-cache" class="btn">清除網頁翻譯快取</button>
           </div>
         </div>
 

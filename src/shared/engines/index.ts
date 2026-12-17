@@ -19,6 +19,7 @@ import type {
 import { ENGINE_CONFIGS, createError, resolveSystemPrompt } from '../types';
 import { getApiKey, getPreferences } from '../storage';
 import { translationBatchSize } from '../engine-settings';
+import { TranslationLane } from '../translation-lane';
 import { applyGlossaryReplacements, stripPrivateUseExceptMarkers } from '../utils';
 
 /** Pull a human-readable line out of an API error body (OpenAI/Anthropic/Gemini shapes). */
@@ -136,7 +137,7 @@ abstract class BaseEngine {
    * 策略：
    * 1. 單段 → 直接送原文，整個回應就是譯文。
    * 2. 多段 → 以換行合併送出（MT 模型天然保留行結構），輸出行數必須等於輸入。
-   * 3. 行數不符或段落本身含換行 → 逐段送出（有限並行），正確性優先。
+   * 3. 行數不符先拆半重試一次，再逐段送出。
    */
   protected async translateOpenAICompatible(
     engineId: 'openai' | 'custom',
@@ -209,12 +210,25 @@ abstract class BaseEngine {
       const content = await chatOnce(texts, true);
       const lines = content.replace(/\r/g, '').split('\n').map(l => l.trim());
       while (lines.length && lines[lines.length - 1] === '') lines.pop();
-      if (lines.length === texts.length) {
+      if (lines.length === texts.length && lines.every(Boolean)) {
         return {
           translations: texts.map((t, i) => ({ original: t, translated: glossarize(lines[i]), index: i })),
           engine: engineId,
           usage: { characters: texts.join('').length, tokens: totalTokens || undefined },
           latency: 0,
+        };
+      }
+      if (texts.length >= 4) {
+        const mid = Math.ceil(texts.length / 2);
+        const translated: string[] = [];
+        for (const half of [texts.slice(0, mid), texts.slice(mid)]) {
+          const retry = (await chatOnce(half, true)).trim().split(/\r?\n/).map(s => s.trim());
+          if (retry.length === half.length && retry.every(Boolean)) translated.push(...retry);
+          else for (const text of half) translated.push((await chatOnce([text], false)).trim());
+        }
+        return {
+          translations: texts.map((original, index) => ({ original, index, translated: glossarize(translated[index]) })),
+          engine: engineId, latency: 0, usage: { characters: texts.join('').length, tokens: totalTokens || undefined },
         };
       }
     }
@@ -1983,6 +1997,8 @@ export function warmEngine(engineId: EngineId): void {
   if (engineId === 'bing') void getBingSession().catch(() => undefined);
 }
 
+const lanes = new Map<EngineId, TranslationLane>();
+
 export async function translateWithFallback(
   request: TranslationRequest,
   fallbackEngines: EngineId[] = [],
@@ -2033,18 +2049,23 @@ export async function translateWithFallback(
          (contextual && texts.length <= 32 && texts.reduce((length, text) => length + text.length, 0) <= 2500) ||
          (protocol === 'google' && canBatchLines(texts))
        );
-      const size = usePageBatch ? Math.max(1, texts.length) : translationBatchSize(config.batchSize);
+      const lane = lanes.get(engineId) ?? new TranslationLane();
+      lanes.set(engineId, lane);
+      const max = translationBatchSize(config.batchSize);
       const results: TranslationResponse[] = [];
-      for (let i = 0; i < texts.length; i += size) {
-        results.push(await engine.translate({ ...request, systemPrompt: request.systemPrompt || resolveSystemPrompt(prefs), engine: protocol, text: texts.slice(i, i + size) }));
-      }
       // Keep the response dense AND in request order. The old code renumbered
       // the concatenated array by position, so an engine that answered out of
       // order (Google's worker pool) or dropped a segment silently shifted
       // every following translation onto the wrong paragraph.
       const translations: TranslatedSegment[] = [];
-      for (const [bi, r] of results.entries()) {
-        const batchTexts = texts.slice(bi * size, bi * size + size);
+      for (let i = 0; i < texts.length;) {
+        const size = usePageBatch ? texts.length : lane.size(max);
+        const batchTexts = texts.slice(i, i + size);
+        i += batchTexts.length;
+        const { priority = 1, ...input } = request;
+        const part = { ...input, systemPrompt: request.systemPrompt || resolveSystemPrompt(prefs), engine: protocol, text: batchTexts };
+        const r = await lane.run(JSON.stringify([part, config]), priority, batchTexts.length, () => engine.translate(part));
+        results.push(r);
         for (const t of alignTranslations(batchTexts, r.translations)) {
           translations.push({ ...t, index: translations.length });
         }

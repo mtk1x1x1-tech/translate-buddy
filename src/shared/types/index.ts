@@ -124,6 +124,8 @@ export interface Language {
 // ============ Translation Request/Response ============
 
 export interface TranslationRequest {
+  /** 0 interactive, 1 visible, 2 prefetch, 3 background. */
+  priority?: number;
   /** Keep a typical page of dialogue together for context-aware engines. */
   batchByPage?: boolean;
   text: string | string[];
@@ -301,6 +303,8 @@ export interface UserPreferences {
   // Advanced
   customPrompt?: string;
   aiContext?: boolean;
+  pageCache?: boolean;
+  autoTerms?: boolean;
   glossaryId?: string;
   /** The glossary auto-applied to every translation flow (null = none) */
   activeGlossaryId?: string | null;
@@ -933,6 +937,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   engineConfigs: {} as Record<EngineId, EngineConfig>,
   aiExpert: 'general',
   aiContext: false,
+  pageCache: true,
+  autoTerms: true,
   activeGlossaryId: 'builtin-itsec',
   showPill: false,
   enablePdfTranslation: true,

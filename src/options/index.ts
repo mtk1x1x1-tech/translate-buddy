@@ -295,6 +295,8 @@ function loadPreferenceValues(): void {
   $<HTMLInputElement>('pref-translate-on-hover').checked = prefs.translateOnHover;
   $<HTMLInputElement>('pref-hover-delay').value = String(prefs.hoverDelay);
   $<HTMLInputElement>('pref-ai-context').checked = prefs.aiContext === true;
+  $<HTMLInputElement>('pref-page-cache').checked = prefs.pageCache !== false;
+  $<HTMLInputElement>('pref-auto-terms').checked = prefs.autoTerms !== false;
   $<HTMLInputElement>('pref-enable-pdf').checked = prefs.enablePdfTranslation;
   $<HTMLInputElement>('pref-enable-video').checked = prefs.enableVideoSubtitles;
   $<HTMLSelectElement>('pref-video-target').value = prefs.videoTargetLanguage || '';
@@ -715,6 +717,11 @@ function bindEvents(): void {
   $('data-import').addEventListener('click', () => $('data-import-file').click());
   $('data-import-file').addEventListener('change', importData);
   $('data-clear-history').addEventListener('click', clearHistory);
+  $('clear-page-cache').addEventListener('click', async () => {
+    const { clearPageCache } = await import('../shared/page-cache');
+    await clearPageCache();
+    toast('已清除網頁翻譯快取');
+  });
   $('data-reset-all').addEventListener('click', resetAll);
 }
 
@@ -729,6 +736,8 @@ async function savePreferences(): Promise<void> {
     translateOnHover: $<HTMLInputElement>('pref-translate-on-hover').checked,
     hoverDelay: Number($<HTMLInputElement>('pref-hover-delay').value) || 500,
     aiContext: $<HTMLInputElement>('pref-ai-context').checked,
+    pageCache: $<HTMLInputElement>('pref-page-cache').checked,
+    autoTerms: $<HTMLInputElement>('pref-auto-terms').checked,
     enablePdfTranslation: $<HTMLInputElement>('pref-enable-pdf').checked,
     enableVideoSubtitles: $<HTMLInputElement>('pref-enable-video').checked,
     videoTargetLanguage: $<HTMLSelectElement>('pref-video-target').value as UserPreferences['videoTargetLanguage'],

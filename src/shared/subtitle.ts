@@ -5,6 +5,7 @@
  */
 
 import type { SubtitleCue } from './types';
+import type { YtCue } from '../content/youtube-timedtext';
 
 export function formatSrtTime(seconds: number): string {
   const h = Math.floor(seconds / 3600).toString().padStart(2, '0');
@@ -57,6 +58,53 @@ export function stripSoundTags(text: string): string {
 /** True when the line ends a sentence, so YouTube fragments can be merged. */
 export function endsSentence(text: string): boolean {
   return /[.!?。！？…]["'”’」』)）]*\s*$/.test(text.trim());
+}
+
+export function joinFragments(left: string, right: string): string {
+  const tight = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(left) &&
+    /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(right);
+  return left + (tight || /^[,.:;!?，。！？、]/.test(right) ? '' : ' ') + right;
+}
+
+export function captionBoundary(text: string): boolean {
+  if (/\b(?:Mr|Mrs|Ms|Dr|Prof|e\.g|i\.e)\.$/i.test(text)) return false;
+  return endsSentence(text) || (text.length >= 36 && /[,;:，；：、]$/.test(text));
+}
+
+/** First active or upcoming cue, including seeks into a silent gap. */
+export function captionAtOrAfter(cues: YtCue[], now: number): number {
+  let lo = 0, hi = cues.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (cues[mid].end <= now) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Join short continuations; retain absolute word times and the outer cue boundaries. */
+export function groupCaptions(cues: YtCue[]): YtCue[] {
+  const groups: YtCue[] = [];
+  for (const cue of cues) {
+    const prev = groups[groups.length - 1];
+    if (prev && !captionBoundary(prev.text) && cue.start >= prev.start &&
+        cue.start - prev.end <= 0.65 && cue.end - prev.start <= 7 &&
+        !/^(?:[-–—]|>>|♪|【|\[|[^:：\s]{1,18}[:：])/.test(cue.text) &&
+        !/[♪】\]]$/.test(prev.text) &&
+        (/(?:\b(?:a|an|the|that|to|and|or|of|in|is|was|for|but|with)|[,，、])$/i.test(prev.text) ||
+          /^[a-z,，、\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(cue.text))) {
+      const text = joinFragments(prev.text, cue.text);
+      if (text.length <= 110 && text.split(/\s+/).length <= 20) {
+        const offset = text.length - cue.text.length;
+        prev.words = prev.words.concat(cue.words.map(w => ({ at: w.at, upTo: offset + w.upTo })));
+        prev.text = text;
+        prev.end = Math.max(prev.end, cue.end);
+        continue;
+      }
+    }
+    groups.push({ ...cue });
+  }
+  return groups;
 }
 
 /**
