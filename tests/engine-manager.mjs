@@ -5,19 +5,18 @@ import puppeteer from 'puppeteer';
 
 const requests = [];
 const server = http.createServer(async (req, res) => {
-  if (req.url === '/unauthorized') {
+  if (req.url.startsWith('/unauthorized')) {
     res.writeHead(401, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
     return res.end(JSON.stringify({ error: { message: 'Incorrect API key provided' } }));
   }
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const body = JSON.parse(Buffer.concat(chunks).toString());
-  const { texts } = JSON.parse(body.messages[1].content);
+  const texts = body.messages[1].content.split('\n');
   requests.push({ count: texts.length, model: body.model, key: req.headers.authorization });
   res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
-    translations: texts.map(t => ({ original: t.text, translated: `譯:${t.text}` })),
-  }) } }] }));
+  const content = texts.map(text => `譯:${text}`).join('\n');
+  res.end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const endpoint = `http://127.0.0.1:${server.address().port}/chat/completions`;
@@ -63,7 +62,7 @@ try {
   const response = await send('TRANSLATE_BATCH', {
     engine: id, texts: ['one', 'two', 'three', 'four', 'five'], sourceLang: 'en', targetLang: 'zh-TW',
   });
-  assert.equal(response.translations.length, 5);
+  assert.deepEqual(response.translations, ['譯:one', '譯:two', '譯:three', '譯:four', '譯:five']);
   assert.deepEqual(requests.map(r => r.count), [2, 2, 1]);
   assert(requests.every(r => r.model === 'model-a' && r.key === 'Bearer test-key-a'));
   requests.length = 0;

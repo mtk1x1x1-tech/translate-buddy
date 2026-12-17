@@ -179,6 +179,7 @@ const server = http.createServer((req, res) => {
         let out = '譯|' + q;
         if (mode === 'mangle') out = out.replace(/\uE001/g, '\uE000');
         if (mode === 'strip') out = out.replace(/[\uE000-\uF8FF]/g, '');
+        if (path === '/gtx-duplicate') out = out.replace('\uE201', '\uE200');
         res.writeHead(200, {
           'Content-Type': 'application/json',
           'Access-Control-Allow-Origin': '*',
@@ -1588,6 +1589,19 @@ const run = async () => {
         !stripPua,
       `h1="${stripState.h1.slice(0, 32)}", nodes=${stripState.nodes}, digits=${stripDigits}, pua=${stripPua}`
     );
+    await setGoogleEndpoint('http://127.0.0.1:18099/gtx-duplicate');
+    await numPage.goto('http://127.0.0.1:18099/num', { waitUntil: 'load' });
+    await numPage.evaluate(() => { window.originalBold = document.querySelector('#p b'); });
+    await toggleNum();
+    await numPage.waitForSelector('#p[data-it-translated="true"]', { timeout: 10000 });
+    const recovered = await numPage.evaluate(() => {
+      const p = document.querySelector('#p');
+      return p.querySelector('b') === window.originalBold && p.querySelector('b').textContent.includes('2978') &&
+        p.firstChild.textContent.includes('We have') && p.lastChild.textContent.includes('coupons') &&
+        p.firstChild.textContent.startsWith('譯|') && p.lastChild.textContent.trim().startsWith('譯|');
+    });
+    check('V. duplicate marker repairs individual nodes and preserves element identity', recovered,
+      await numPage.$eval('#p', p => p.innerHTML.slice(0, 160)));
     await numPage.close();
     // Restore the endpoint every later test relies on.
     await setGoogleEndpoint('http://127.0.0.1:18099/gtx');

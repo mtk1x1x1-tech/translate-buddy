@@ -21,6 +21,19 @@ execSync(
 const { formatSrtTime, buildBilingualSrt, untranslatedCues, sanitizeFileName, stripSoundTags, endsSentence } = require(tmp);
 
 // formatSrtTime
+const { groupCaptions, captionAtOrAfter } = require(tmp);
+const line = (start, text) => ({ start, end: start + 1, text, words: [{ at: start, upTo: text.length }] });
+const fragments = [line(0, "I don't think"), line(1, 'that this is'), line(2, 'a good idea.'),
+  line(3, 'so'), line(5, 'then'), line(6, '— another speaker'), line(8, '今日は'), line(9, '晴れ。')];
+const grouped = groupCaptions(fragments);
+assert.deepStrictEqual(grouped.map(c => c.text), ["I don't think that this is a good idea.", 'so', 'then', '— another speaker', '今日は晴れ。']);
+assert.equal(grouped[0].end, 3);
+assert.deepStrictEqual(grouped[0].words[2], { at: 2, upTo: grouped[0].text.length });
+assert.equal(fragments[0].end, 1);
+assert.equal(captionAtOrAfter(grouped, 8.2), 4);
+assert.equal(captionAtOrAfter(grouped, 4.5), 2);
+assert.equal(captionAtOrAfter(grouped, 3), 1);
+assert.equal(captionAtOrAfter(grouped, 10), grouped.length);
 assert.equal(formatSrtTime(0), '00:00:00,000');
 assert.equal(formatSrtTime(3671.25), '01:01:11,250');
 
