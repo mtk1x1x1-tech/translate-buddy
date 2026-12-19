@@ -67,6 +67,7 @@ const MIN_TRANSLATABLE_LENGTH = 2;
 const MAX_TRANSLATABLE_LENGTH = 5000;
 const PAGE_CHROME = 'nav, aside, [role="navigation"], [role="complementary"], [role="banner"], [role="contentinfo"], #comments, footer';
 const site = pageRules(location.hostname);
+const menuLabels = new WeakSet<Element>();
 const OWN_UI = '[data-it-translation-node], .it-selection-popup, #it-pill, #it-pill-toast, .it-subtitle-overlay, .it-sub-settings';
 
 // ============ State ============
@@ -239,9 +240,12 @@ function collectSegments(changed?: Element): PageTextSegment[] {
 
   for (const [blockParent, group] of groups) {
     if (state?.segments.has(blockParent.getAttribute('data-it-id') ?? '')) continue;
-    const text = stripPrivateUse(
+    const menu = site?.menu && blockParent.matches(site.menu);
+    if (menu) menuLabels.add(blockParent);
+    let text = stripPrivateUse(
       group.texts.map((t) => t.trim()).filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
     );
+    if (menu) text = text.replace(/(?<=\p{L})[-_]+(?=\p{L})/gu, ' ');
     if (text.length < MIN_TRANSLATABLE_LENGTH || text.length > MAX_TRANSLATABLE_LENGTH) continue;
 
     const id = generateId('seg');
@@ -369,6 +373,12 @@ function isInViewport(el: Element, margin = VIEWPORT_MARGIN): boolean {
   );
 }
 
+function prioritizeMenu(run: TranslationState): void {
+  if (!site?.menu) return;
+  const rank = (id: string) => Number(!menuLabels.has(run.segments.get(id)!.element));
+  run.queue.sort((a, b) => rank(a) - rank(b));
+}
+
 function enqueueByViewportPriority(segments: PageTextSegment[]): void {
   if (!state) return;
   const visible: PageTextSegment[] = [];
@@ -387,6 +397,7 @@ function enqueueByViewportPriority(segments: PageTextSegment[]): void {
     state.deferred.delete(seg.id);
     state.queue.push(seg.id);
   }
+  if (visible.length) prioritizeMenu(state);
   // 延遲段落：進入視窗時插隊
   ensureIntersectionObserver();
   for (const seg of segments) {
@@ -413,6 +424,7 @@ function ensureIntersectionObserver(): void {
       }
       if (promoted.length) {
         state.queue.unshift(...promoted);
+        prioritizeMenu(state);
         void processQueue();
       }
     },
@@ -534,6 +546,11 @@ async function processQueue(): Promise<void> {
             if (length > 2500) break;
             batchSize++;
           }
+        }
+        // Keep sidebar labels independent of slow chat retries.
+        if (site?.menu && menuLabels.has(run.segments.get(run.queue[0])!.element)) {
+          const firstChat = run.queue.slice(0, batchSize).findIndex(id => !menuLabels.has(run.segments.get(id)!.element));
+          if (firstChat > 0) batchSize = firstChat;
         }
         const batch = run.queue.splice(0, batchSize)
           .map(id => run.segments.get(id))
@@ -889,7 +906,7 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
     // translation engines keep the per-node markers so replace mode can still
     // swap text nodes without destroying links.
     if (missing.length && !directTranslatedAny) {
-      const useMarkers = MARKER_SAFE_ENGINES.has(state.engine) && nodeMaps.some(Boolean);
+      const useMarkers = !menuLabels.has(batch[0].element) && MARKER_SAFE_ENGINES.has(state.engine) && nodeMaps.some(Boolean);
       const response = await sendMessage<{
         ok: boolean;
         data?: { translations: string[]; engine?: EngineId };

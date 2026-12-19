@@ -1,10 +1,18 @@
 import type { GlossaryEntry } from '../shared/types';
 
+const discordMenu = [
+  ':is(#channels, [data-list-id="channels"], [data-list-item-id^="channels___"]) [class*="channelName"]',
+  ':is(#channels, [data-list-id="channels"], [data-list-item-id^="channels___"]) :is(h3, [role="heading"])[class*="name_"]',
+  ':is(#channels, [data-list-id="channels"], [data-list-item-id^="channels___"]) :is(h3, [role="heading"], [role="button"][aria-expanded]) [class*="name_"]',
+  '[data-list-item-id^="channels___"][aria-expanded] [class*="name_"]',
+].join(', ');
+
 export function pageRules(host: string) {
   const domain = (name: string) => host === name || host.endsWith(`.${name}`);
   if (domain('discord.com') || domain('discordapp.com')) return {
     chat: true,
-    body: '[id^="message-content-"], [id^="message-accessories-"] [class*="embedDescription"]',
+    menu: discordMenu,
+    body: `${discordMenu}, [id^="message-content-"], [id^="message-accessories-"] [class*="embedDescription"]`,
     skip: '[class*="mention" i], [class*="timestamp" i], [class*="username" i], [class*="emoji" i], [class*="reaction" i], [class*="spoilerHidden" i], [role="textbox"], [data-slate-editor], time',
   };
   if (domain('github.com')) return {

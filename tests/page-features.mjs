@@ -151,6 +151,25 @@ try {
   for (let i = 0; i < 20; i++) {
     assert(burstLines.some(line => line.startsWith(`Burst message number ${i} `)), `message ${i} missing from batch`);
   }
+  sent.length = 0;
+  fixture = `<main><div id="message-content-9">Chat comes later.</div></main>
+    <nav id="channels"><h3 role="button" aria-expanded="true"><span class="name_ab">Important Stuff</span></h3>
+    <a href="/channels/1/2"><svg></svg><div class="channelName_ab">color-roles</div></a>
+    <div class="name_ab">PrivateVoiceMember</div></nav>
+    <nav><div class="channelName_ab">PrivateDM</div></nav>`;
+  await page.goto('https://discord.com/channels/fixture/menu');
+  await start('google', 'replace');
+  await page.waitForSelector('.channelName_ab[data-it-translated=true]');
+  await page.waitForSelector('#message-content-9[data-it-translated=true]');
+  assert.deepEqual(sent, ['Important Stuff\ncolor roles', 'Chat comes later.']);
+  assert.equal(await page.$eval('#channels a', el => el.textContent), '譯|color roles');
+  await page.evaluate(() => document.querySelector('#channels').insertAdjacentHTML('beforeend',
+    '<div class="channelName_ab" id="new-channel">build-archive</div>'));
+  await page.waitForSelector('#new-channel[data-it-translated=true]');
+  await start('google', 'replace');
+  await page.waitForFunction(() => !document.body.textContent.includes('譯|'));
+  assert.equal(await page.$eval('#channels a[href="/channels/1/2"] svg', el => el.parentElement.textContent), 'color-roles');
+  assert.equal(await page.$eval('h3[aria-expanded=true]', el => el.textContent), 'Important Stuff');
   await setGoogleEndpoint(base + '/gtx');
   console.log('PASS Discord filtering, chat batching, incremental changes, restore and persistent-cache exclusion');
 
