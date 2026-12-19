@@ -354,6 +354,9 @@ async function translatePage(payload: TranslatePagePayload): Promise<void> {
  *    - 視窗段落全部完成後 → 背景接續翻譯（不需捲動）
  */
 const VIEWPORT_MARGIN = 300;
+/** Chat pages (Discord): group short messages into one newline-joined request. */
+const CHAT_BATCH_MAX = 8;
+const CHAT_BATCH_CHARS = 1200;
 
 function isInViewport(el: Element, margin = VIEWPORT_MARGIN): boolean {
   const rect = el.getBoundingClientRect();
@@ -488,9 +491,13 @@ async function processQueue(): Promise<void> {
   try {
     const google = run.engine === 'google';
     const size = translationBatchSize(run.engineConfig?.batchSize);
-    // Google wants ONE text per request (sentence alignment). When Google is
-    // rate-limiting us we fall back to Bing, which is happy with several texts
-    // per message — so batch normally and cap total in-flight requests at ~24.
+    const chatGoogle = google && !!site?.chat;
+    // Google wants ONE text per request (sentence alignment). Chat sites are
+    // the exception: short messages are grouped into one newline-joined
+    // request so Discord needs a handful of calls instead of one per message.
+    // When Google is rate-limiting us we fall back to Bing, which is happy
+    // with several texts per message — so batch normally and cap total
+    // in-flight requests at ~24.
     const parallelism = google ? Math.min(20, size) : 1;
     let slots = parallelism;
     let fast = 0;
@@ -504,10 +511,22 @@ async function processQueue(): Promise<void> {
         if (!run.queue.length) break;
         const cooling = google && googleCooldownMs() > 0;
         const take = google && !cooling
-          ? 1
+          ? (chatGoogle ? Math.min(size, CHAT_BATCH_MAX) : 1)
           : Math.min(size, Math.max(1, Math.ceil(24 / parallelism)));
         let batchSize = take;
-        if (!google && run.aiContext) {
+        if (chatGoogle) {
+          // Keep a joined chat request small enough that Google keeps every
+          // line separate; always send at least the first queued message.
+          let chars = 0;
+          batchSize = 0;
+          while (batchSize < take && batchSize < run.queue.length) {
+            const length = run.segments.get(run.queue[batchSize])?.text.length ?? 0;
+            if (batchSize > 0 && chars + length > CHAT_BATCH_CHARS) break;
+            chars += length;
+            batchSize++;
+          }
+          batchSize = Math.max(1, batchSize);
+        } else if (!google && run.aiContext) {
           batchSize = 1;
           let length = run.segments.get(run.queue[0])?.text.length ?? 0;
           while (batchSize < Math.min(take, run.queue.length)) {
@@ -686,7 +705,18 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
   const priority = batch.some(s => isInViewport(s.element, 0)) ? 1
     : batch.some(s => isInViewport(s.element)) ? 2 : 3;
 
+  const chat = !!site?.chat;
   const sources = batch.map((seg) => {
+    if (chat) {
+      // Chat messages are translated as ONE plain line. The free Google
+      // endpoint drops or duplicates PUA node markers on normal chat-length
+      // text; that triggered a slow sequential per-node repair loop. For
+      // replace mode, a single-node message can still swap that node in
+      // place; multi-node messages (bold/links) fall back to inline append.
+      const node = run.displayMode === 'replace' && seg.nodes?.length === 1 ? seg.nodes[0] : null;
+      nodeMaps.push(node ? new Map<number, Text>([[0, node]]) : null);
+      return protect(seg.text.replace(/\s+/g, ' ').trim());
+    }
     const useNodes = run.displayMode === 'replace' && seg.nodes && seg.nodes.length > 0;
     if (useNodes) {
       const map = new Map<number, Text>();
@@ -727,15 +757,6 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
     const googleCooling = state.engine === 'google' && googleCooldownMs() > 0;
     if (missing.length && state.engine === 'google' && !googleCooling) {
       try {
-        const raw = await directGoogleTranslate(
-          missing.map(i => sources[i]),
-          state.targetLang,
-          state.sourceLang,
-          state.engineConfig?.endpoint,
-          run.abort.signal
-        );
-        if (state !== run || !run.active) return;
-
         // Terminology slots come back as PUA index chars (Google keeps those
         // even when it rewrites the trailing \uE001), so no digits can leak.
         // Node markers use a disjoint range and survive this pass untouched.
@@ -749,40 +770,108 @@ async function translateBatch(batch: PageTextSegment[]): Promise<void> {
               return phMap.get(idx) ?? '';
             }
           );
+        const endpoint = state.engineConfig?.endpoint ?? GOOGLE_GTX_URL;
 
-        for (const [position, out] of raw.entries()) {
-          const bi = missing[position];
-          const restored = glossaryRestore(out);
-          const nodeMap = nodeMaps[bi];
-          if (nodeMap) {
-            // Replace mode: per-node split on the PUA index markers. If the
-            // engine dropped them entirely, still SHOW the block translation
-            // (appended) instead of silently leaving the paragraph untouched.
-            const chunks = splitNodeMarkers(restored, nodeMap.size);
-            if (chunks) {
-              perNodeTranslations[bi] = chunks;
+        if (chat) {
+          // Chat: request all queued messages as newline-separated lines in
+          // ONE call. Validated 1:1 by line count; if the endpoint mangles the
+          // line split, retry the lines in parallel individually. A line that
+          // still fails quality is left null for the background retry below.
+          const lines = missing.map(i => sources[i]);
+          let outs: string[];
+          if (lines.length === 1) {
+            outs = [await translateGoogleText(lines[0], run.sourceLang, run.targetLang, endpoint, run.abort.signal)];
+          } else {
+            const all = await translateGoogleText(lines.join('\n'), run.sourceLang, run.targetLang, endpoint, run.abort.signal);
+            if (state !== run || !run.active) return;
+            const split = all.replace(/\r/g, '').split('\n');
+            if (split.length === lines.length && split.every(line => line.trim())) {
+              outs = split;
+            } else {
+              outs = await Promise.all(lines.map(line =>
+                translateGoogleText(line, run.sourceLang, run.targetLang, endpoint, run.abort.signal)));
+            }
+          }
+          if (state !== run || !run.active) return;
+
+          const failedLines = new Set<number>();
+          for (const [position, out] of outs.entries()) {
+            const bi = missing[position];
+            const seg = batch[bi];
+            const restored = stripPrivateUse(glossaryRestore(out)).trim();
+            if (!restored || qualityIssue(seg.text, restored, run.targetLang)) {
+              failedLines.add(position);
+              continue;
+            }
+            if (nodeMaps[bi]) perNodeTranslations[bi] = new Map([[0, restored]]);
+            else translations[bi] = restored;
+            directTranslatedAny = true;
+          }
+          if (failedLines.size && lines.length > 1) {
+            // Retry only the lines that failed the quality gate, concurrently
+            // so one bad line never turns a batch back into N serial RTTs.
+            const positions = [...failedLines];
+            const retried = await Promise.all(positions.map(position =>
+              translateGoogleText(lines[position], run.sourceLang, run.targetLang, endpoint, run.abort.signal)
+                .catch(() => '')));
+            if (state !== run || !run.active) return;
+            positions.forEach((position, k) => {
+              const bi = missing[position];
+              const seg = batch[bi];
+              const text = stripPrivateUse(glossaryRestore(retried[k])).trim();
+              if (!text || qualityIssue(seg.text, text, run.targetLang)) {
+                translations[bi] = null;
+                return;
+              }
+              if (nodeMaps[bi]) perNodeTranslations[bi] = new Map([[0, text]]);
+              else translations[bi] = text;
+              directTranslatedAny = true;
+            });
+          }
+        } else {
+          const raw = await directGoogleTranslate(
+            missing.map(i => sources[i]),
+            state.targetLang,
+            state.sourceLang,
+            state.engineConfig?.endpoint,
+            run.abort.signal
+          );
+          if (state !== run || !run.active) return;
+
+          for (const [position, out] of raw.entries()) {
+            const bi = missing[position];
+            const restored = glossaryRestore(out);
+            const nodeMap = nodeMaps[bi];
+            if (nodeMap) {
+              // Replace mode: per-node split on the PUA index markers. If the
+              // engine dropped them entirely, still SHOW the block translation
+              // (appended) instead of silently leaving the paragraph untouched.
+              const chunks = splitNodeMarkers(restored, nodeMap.size);
+              if (chunks) {
+                perNodeTranslations[bi] = chunks;
+              } else {
+                translations[bi] = stripPrivateUse(restored);
+                // Keep direct retries on the same endpoint with the same
+                // glossary. Sequential calls stay within this worker's slot.
+                if (nodeMap.size > 1 && nodeMap.size <= 32) {
+                  const pieces = sources[bi].split(/\uE000[\uE200-\uF8FF]\uE001 /).slice(1);
+                  const repaired = new Map<number, string>();
+                  for (const [i, piece] of pieces.entries()) {
+                    const value = await translateGoogleText(piece.trim(), run.sourceLang, run.targetLang,
+                      endpoint, run.abort.signal).catch(() => '');
+                    if (state !== run || !run.active) return;
+                    const text = stripPrivateUse(glossaryRestore(value)).trim();
+                    if (!text) break;
+                    repaired.set(i, text);
+                  }
+                  if (repaired.size === nodeMap.size) perNodeTranslations[bi] = repaired;
+                }
+              }
+              directTranslatedAny = true;
             } else {
               translations[bi] = stripPrivateUse(restored);
-              // Keep direct retries on the same endpoint with the same
-              // glossary. Sequential calls stay within this worker's slot.
-              if (nodeMap.size > 1 && nodeMap.size <= 32) {
-                const pieces = sources[bi].split(/\uE000[\uE200-\uF8FF]\uE001 /).slice(1);
-                const repaired = new Map<number, string>();
-                for (const [i, piece] of pieces.entries()) {
-                  const value = await translateGoogleText(piece.trim(), run.sourceLang, run.targetLang,
-                    run.engineConfig?.endpoint ?? GOOGLE_GTX_URL, run.abort.signal).catch(() => '');
-                  if (state !== run || !run.active) return;
-                  const text = stripPrivateUse(glossaryRestore(value)).trim();
-                  if (!text) break;
-                  repaired.set(i, text);
-                }
-                if (repaired.size === nodeMap.size) perNodeTranslations[bi] = repaired;
-              }
+              directTranslatedAny = true;
             }
-            directTranslatedAny = true;
-          } else {
-            translations[bi] = stripPrivateUse(restored);
-            directTranslatedAny = true;
           }
         }
       } catch (directError) {
@@ -1697,11 +1786,22 @@ if (isHtmlDocument(document)) {
   // 預設關閉：pill mounts only when prefs.showPill is on (user setting).
   // Read DIRECTLY from chrome.storage — no service-worker wake on page load.
   if (window.self === window.top) {
+    // Popup windows (window.open with size features) have no browser toolbar,
+    // so the action popup and side panel cannot be opened there. Force the
+    // on-page pill in those windows or they have no translation trigger at all.
+    // F11 fullscreen also hides toolbar.visible, but that is a normal window.
+    let noToolbar = false;
+    try {
+      const fullscreen = (window as unknown as { fullScreen?: boolean }).fullScreen === true;
+      noToolbar = window.toolbar?.visible === false && !fullscreen;
+    } catch {
+      // toolbar visibility unavailable — treat as a normal window
+    }
     const mountPillByPref = () => {
       chrome.storage.local.get('preferences', (r) => {
         if (chrome.runtime.lastError) return;
         const p = (r?.preferences ?? {}) as { showPill?: boolean };
-        if (p.showPill) ensurePill();
+        if (noToolbar || p.showPill) ensurePill();
         else removePill();
       });
     };

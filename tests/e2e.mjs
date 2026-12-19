@@ -104,6 +104,22 @@ const INPUT_HTML = `<!DOCTYPE html>
 <html lang="en"><head><title>Input Test</title></head>
 <body><textarea id="ta" rows="4" cols="40"></textarea></body></html>`;
 
+// Popup-window fixture: opened with window.open(..., 'width=...,height=...').
+// Such windows have no browser toolbar, so the action popup/side panel cannot
+// be opened there; the on-page pill must mount even with showPill off.
+const POPUP_HOST_HTML = `<!DOCTYPE html>
+<html lang="en"><head><title>Popup Host</title></head>
+<body>
+<h1>Popup host page</h1>
+<button id="open-popup" onclick="window.open('/popup-window', 'e2ePopupWindow', 'width=420,height=320')">open popup</button>
+</body></html>`;
+const POPUP_WINDOW_HTML = `<!DOCTYPE html>
+<html lang="en"><head><title>Popup Window</title></head>
+<body>
+<h1>Popup window heading</h1>
+<p>This popup window paragraph should be translated by the extension.</p>
+</body></html>`;
+
 // Background-fallback page (P1-2): plain blocks only, so replace mode must
 // leave ZERO appended nodes when the service worker returns the translation.
 const BG_MARKER_HTML = `<!DOCTYPE html>
@@ -210,6 +226,8 @@ const server = http.createServer((req, res) => {
     req.url === '/scope' ? SCOPE_HTML :
     req.url === '/long' ? LONG_HTML :
     req.url === '/input' ? INPUT_HTML :
+    req.url === '/popup-host' ? POPUP_HOST_HTML :
+    req.url === '/popup-window' ? POPUP_WINDOW_HTML :
     req.url === '/bgmarkers' ? BG_MARKER_HTML :
     req.url === '/restore' ? RESTORE_HTML :
     req.url === '/num' ? NUM_HTML :
@@ -1605,6 +1623,52 @@ const run = async () => {
     await numPage.close();
     // Restore the endpoint every later test relies on.
     await setGoogleEndpoint('http://127.0.0.1:18099/gtx');
+
+    // ===== W: webpage popup window translates via the forced pill =====
+    // Popup windows (window.open with size features) have no browser toolbar,
+    // so the action popup / side panel cannot be opened there. Even with
+    // showPill=false, the popup window must auto-mount the pill and translate.
+    {
+      await setPrefs({ showPill: false });
+      const hostPage = await browser.newPage();
+      const hostErrors = [];
+      captureErrors(hostPage, hostErrors);
+      let popupOk = false;
+      let popupDetail = '';
+      try {
+        await hostPage.goto('http://127.0.0.1:18099/popup-host', { waitUntil: 'load' });
+        await sleep(900);
+        const hostPill = await hostPage.evaluate(() => !!document.getElementById('it-pill'));
+        await hostPage.click('#open-popup');
+        const target = await browser.waitForTarget(
+          (t) => t.type() === 'page' && t.url().includes('/popup-window'), { timeout: 8000 });
+        const popupPage = await target.page();
+        await popupPage.waitForFunction(() => !!document.getElementById('it-pill'), { timeout: 8000 });
+        await popupPage.click('#it-pill');
+        // Display mode depends on stored preferences: replace rewrites text
+        // nodes + marks [data-it-translated], inline appends translation nodes.
+        await popupPage.waitForFunction(
+          () => document.querySelector('[data-it-translation-node], [data-it-translated="true"]') !== null &&
+            (document.body.textContent ?? '').includes('譯|'),
+          { timeout: 12000 },
+        );
+        const state = await popupPage.evaluate(() => ({
+          translated: document.querySelectorAll(
+            '[data-it-translation-node], [data-it-translated="true"]').length,
+          hasText: (document.body.textContent ?? '').includes('譯|'),
+          noToolbar: window.toolbar?.visible === false,
+        }));
+        popupOk = !hostPill && state.translated > 0 && state.hasText && hostErrors.length === 0;
+        popupDetail = `hostPill=${hostPill}, translated=${state.translated}, ` +
+          `hasText=${state.hasText}, noToolbar=${state.noToolbar}, hostErrors=${hostErrors.length}`;
+        await popupPage.close();
+      } catch (e) {
+        popupDetail = e.message.slice(0, 120);
+      }
+      check('W. webpage popup window auto-mounts pill and translates', popupOk, popupDetail);
+      await hostPage.close();
+      await setPrefs({ showPill: true });
+    }
 
     // Global error report
     const environmental = (x) =>
