@@ -1,4 +1,5 @@
 import { MANGA_FONTS, mangaTypography, uncoveredBand, type ImageBox, type ImageMode, type ImageText } from '../shared/image';
+import { UI } from '../shared/tokens';
 
 const hostId = 'it-image-translation';
 let closeCurrent: (() => void) | undefined;
@@ -117,26 +118,26 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
   host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important';
   const shadow = host.attachShadow({ mode: 'closed' });
   const style = element('style', `
-    :host { font: 14px/1.5 system-ui, sans-serif; color: #fff; }
+    :host { font: 14px/1.5 system-ui, sans-serif; color: white; }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     dialog { position: fixed; inset: 0; margin: 0; border: 0; padding: 0; width: 100%; height: 100%;
       max-width: none; max-height: none; background: transparent; cursor: crosshair; touch-action: none; color: inherit;
       pointer-events: auto; }
-    dialog::backdrop { background: #0004; }
-    .hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: #16202e; padding: 8px 12px; border-radius: 8px; }
-    .box { position: absolute; border: 2px solid #5ecfff; background: #5ecfff20; pointer-events: none; }
+    dialog::backdrop { background: rgba(0,0,0,0.16); }
+    .hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: ${UI.panel}; padding: 8px 12px; border-radius: 8px; }
+    .box { position: absolute; border: 2px solid ${UI.box}; background: ${UI.box}20; pointer-events: none; }
     aside { position: absolute; right: 12px; bottom: 12px; width: max-content; max-width: min(360px, calc(100% - 24px)); max-height: 55%;
-      overflow: auto; padding: 12px; border-radius: 10px; background: #16202e; box-shadow: 0 4px 18px #0007; pointer-events: auto; }
+      overflow: auto; padding: 12px; border-radius: 10px; background: ${UI.panel}; box-shadow: 0 4px 18px rgba(0,0,0,0.45); pointer-events: auto; }
     header { display: flex; align-items: center; gap: 6px; }
     header strong { flex: 1; }
-    button { font: inherit; cursor: pointer; border: 1px solid #698098; background: #263a50; color: #fff; border-radius: 6px; }
+    button { font: inherit; cursor: pointer; border: 1px solid ${UI.panelBorder}; background: ${UI.panelButton}; color: white; border-radius: 6px; }
     ol { padding-inline-start: 1.7em; margin-block-end: 0; }
     li { padding-block: 4px; overflow-wrap: anywhere; }
-    summary { cursor: pointer; color: #bae2ff; }
+    summary { cursor: pointer; color: ${UI.panelLink}; }
     .marks { position: absolute; transform-origin: top left; }
     .mark { position: absolute; display: grid; place-items: center; width: max-content; padding: 2px 4px; border: 0;
-      background: #fff; color: #141821; border-radius: 2px; font: 600 14px/1.2 system-ui, sans-serif;
+      background: white; color: ${UI.markText}; border-radius: 2px; font: 600 14px/1.2 system-ui, sans-serif;
       text-align: center; overflow-wrap: anywhere; }
     .mark > span { display: block; width: 100%; }
     .mark.vertical { width: max-content; }
@@ -144,9 +145,9 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       line-break: strict; white-space: normal; }
     .mark.manga { font-family: var(--manga-font, system-ui, sans-serif);
       font-size: var(--manga-size, var(--manga-auto-size, 14px)); }
-    .marks.editing .mark.manga { pointer-events: auto; cursor: pointer; outline: 2px solid #2177b6; }
+    .marks.editing .mark.manga { pointer-events: auto; cursor: pointer; outline: 2px solid ${UI.markOutline}; }
     .mark.missing { display: none; }
-    .marks.editing .mark.missing { display: grid; background: #e2f2ff; }
+    .marks.editing .mark.missing { display: grid; background: ${UI.markMissingBg}; }
     textarea { width: 100%; min-height: 5em; margin-block: 8px; font: inherit; }
   `);
   shadow.append(style);
@@ -574,7 +575,7 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
   host.style.cssText = 'all:initial!important;position:fixed!important;top:12px!important;right:12px!important;z-index:2147483647!important';
   const shadow = host.attachShadow({ mode: 'closed' });
   const toolbar = element('div');
-  toolbar.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px;background:#16202e;color:white;border-radius:8px;font:14px system-ui';
+  toolbar.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px;background:${UI.panel};color:white;border-radius:8px;font:14px system-ui`;
   const status = element('span', '等待內容圖片…');
   status.setAttribute('role', 'status');
   const stop = () => {

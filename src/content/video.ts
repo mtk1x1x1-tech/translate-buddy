@@ -6,6 +6,7 @@
 
 import type { LanguageCode, EngineId, SubtitleCue, UserPreferences } from '../shared/types';
 import { sendMessage, downloadText } from '../shared/utils';
+import { UI, VIDEO_FALLBACK } from '../shared/tokens';
 import { availableEngines } from '../shared/engine-settings';
 import { nearbyTranslationContext, readAIContextPreference } from '../shared/page-settings';
 import { backgroundWithOpacity, buildBilingualSrt, captionAtOrAfter, captionBoundary, endsSentence, groupCaptions, joinFragments, sanitizeFileName, stripSoundTags, untranslatedCues } from '../shared/subtitle';
@@ -291,10 +292,10 @@ function loadPrefs(): VideoSubPrefs {
     hideNative: false,
     karaoke: null,
     // 新增：字體顏色/背景/位置
-    originalColor: '#ffffff',
+    originalColor: VIDEO_FALLBACK.originalColor,
     originalBg: 'transparent',
-    translatedColor: '#ffffff',
-    translatedBg: '#4f46e5',
+    translatedColor: VIDEO_FALLBACK.translatedColor,
+    translatedBg: VIDEO_FALLBACK.translatedBg,
     overlayBottom: 12, // %
     overlayLeft: 50,   // %
   };
@@ -1035,8 +1036,8 @@ function showTranslationError(message: string): void {
   if (!translatedEl) return;
   translatedEl.classList.remove('it-loading');
   translatedEl.classList.add('it-translation-error');
-  translatedEl.style.color = '#fecaca';
-  translatedEl.style.background = 'rgba(127, 29, 29, 0.9)';
+  translatedEl.style.color = UI.dangerOnDark;
+  translatedEl.style.background = UI.dangerBgOnDark;
   translatedEl.textContent = `✗ ${message}`;
 }
 
@@ -1269,7 +1270,7 @@ function createSettingsPanel(): HTMLElement {
 
   // 原文字幕背景
   const originalBg = panel.querySelector('.it-sub-original-bg') as HTMLInputElement;
-  originalBg.value = prefs.originalBg === 'transparent' ? '#00000000' : prefs.originalBg;
+  originalBg.value = prefs.originalBg === 'transparent' ? VIDEO_FALLBACK.originalBgTransparent : prefs.originalBg;
   originalBg.addEventListener('input', (e) => {
     const val = (e.target as HTMLInputElement).value;
     if (subtitleState) {
@@ -1616,13 +1617,13 @@ function applyOverlayPreferences(): void {
     run.cache.clear();
   }
   run.fontSize = videoPreferences.videoFontSize ?? 1;
-  run.originalColor = videoPreferences.videoOriginalColor ?? '#ffffff';
+  run.originalColor = videoPreferences.videoOriginalColor ?? VIDEO_FALLBACK.originalColor;
   run.originalBg = backgroundWithOpacity(
-    videoPreferences.videoOriginalBg ?? '#000000',
+    videoPreferences.videoOriginalBg ?? VIDEO_FALLBACK.originalBg,
     videoPreferences.videoOriginalBgOpacity ?? (videoPreferences.videoOriginalBg === 'transparent' ? 0 : 100));
-  run.translatedColor = videoPreferences.videoTranslatedColor ?? '#ffffff';
+  run.translatedColor = videoPreferences.videoTranslatedColor ?? VIDEO_FALLBACK.translatedColor;
   run.translatedBg = backgroundWithOpacity(
-    videoPreferences.videoTranslatedBg ?? '#4f46e5',
+    videoPreferences.videoTranslatedBg ?? VIDEO_FALLBACK.translatedBg,
     videoPreferences.videoTranslatedBgOpacity ?? 85);
   run.displayMode = videoPreferences.videoDisplayMode ?? 'bilingual';
   run.order = videoPreferences.videoOrder ?? 'original-first';
@@ -1903,7 +1904,7 @@ function closeVideoMenu(): void {
 function showVideoMenu(video: HTMLVideoElement): void {
   closeVideoMenu();
   const menu = document.createElement('div');
-  menu.style.cssText = 'position:fixed;z-index:2147483646;background:rgba(24,24,24,.96);color:#fff;'
+  menu.style.cssText = `position:fixed;z-index:2147483646;background:${UI.overlayMenu};color:white;`
     + 'padding:8px;border-radius:10px;font:13px/1.7 system-ui;box-shadow:0 4px 16px rgba(0,0,0,.45);'
     + 'display:flex;flex-direction:column;gap:2px;min-width:190px';
   const r = video.getBoundingClientRect();

@@ -34,11 +34,11 @@ test('launching on Korean webtoon readers auto-switches to Korean OCR', () => {
   const settings = { language: 'eng', direction: 'rtl', quality: 'hybrid', specialized: true };
   assert.deepEqual(mangaLaunch(settings), {
     mode: 'manga-rtl', language: 'jpn_vert', automatic: true,
-    fastManga: false, specializedManga: true, quality: 'hybrid', continuous: undefined,
+    fastManga: false, specializedManga: true, quality: 'hybrid', continuous: undefined, webtoon: false,
   });
   assert.deepEqual(mangaLaunch(settings, 'https://comic.naver.com/webtoon/detail?titleId=1&no=2'), {
     mode: 'image', language: 'kor', automatic: true,
-    fastManga: false, specializedManga: false, quality: 'hybrid', continuous: undefined,
+    fastManga: false, specializedManga: false, quality: 'hybrid', continuous: undefined, webtoon: true,
   });
   assert.equal(mangaLaunch(settings, 'https://comic.naver.com/series/detail?x').language, 'jpn_vert');
   assert.equal(mangaLaunch(settings, 'https://example.com/webtoon/detail').language, 'jpn_vert');
@@ -135,14 +135,15 @@ test('manga settings map onto the image pipeline', () => {
   assert.deepEqual(saved, {
     language: 'jpn_vert', typography: { font: 'kai', size: 20 },
     specialized: true, quality: 'fast', autoMode: 'manual', direction: 'ltr', gpu: false, continuous: false,
+    tone: 'off',
   });
   assert.deepEqual(mangaLaunch(saved), {
     mode: 'manga-ltr', language: 'jpn_vert', automatic: false, fastManga: false, specializedManga: true,
-    quality: 'fast', continuous: false,
+    quality: 'fast', continuous: false, webtoon: false,
   });
   assert.deepEqual(mangaLaunch(mangaSettings(undefined)), {
     mode: 'manga-rtl', language: 'jpn_vert', automatic: true, fastManga: false, specializedManga: false,
-    quality: 'hybrid', continuous: false,
+    quality: 'hybrid', continuous: false, webtoon: false,
   });
 
   // Stored junk must fall back instead of breaking the side panel buttons.
@@ -151,7 +152,7 @@ test('manga settings map onto the image pipeline', () => {
     imageOcrLanguage: 'xx', mangaTypography: { font: 'comic', size: 400 },
   });
   assert.equal(junk.language, 'eng');
-  assert.deepEqual(junk.typography, { font: 'sans', size: 0 });
+  assert.deepEqual(junk.typography, { font: 'sourcehan', size: 0 });
   assert.equal(junk.quality, 'hybrid');
   assert.equal(junk.gpu, false);
   assert.equal(junk.continuous, false);
@@ -305,6 +306,7 @@ test('image and manga place long translations over the OCR coordinates', async (
       },
       runtime: {
         id: 'test',
+        getURL: path => `chrome-extension://test/${path}`,
         onMessage: {
           addListener: fn => { listener ??= fn; },
           removeListener() {},
@@ -324,6 +326,7 @@ test('image and manga place long translations over the OCR coordinates', async (
       globalThis: {},
       document: {
         images: [image], documentElement: root, createElement: () => new Node(), elementsFromPoint: () => [image],
+        getElementById: () => null,
       },
       innerWidth: 800, innerHeight: 600, scrollX: 0, scrollY: 0, window: new EventTarget(),
       HTMLImageElement: ImageNode,

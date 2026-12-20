@@ -1,0 +1,48 @@
+# 開發原則（AGENTS.md）
+
+學 FluentRead 的做法：規範寫短、寫死、可驗證。違反任何一條＝測試不過＝不能交付。
+
+## 1. 範圍紀律
+
+- 不重寫無關代碼、不擅自升級依賴或改版本號。
+- 改動前先讀 `HANDOVER.md` §3 的一致性規則；那是踩過的坑。
+
+## 2. 架構紀律（一致性規則，濃縮自 HANDOVER §3）
+
+1. 所有網頁翻譯都走 `pagePayload(prefs, site)`，不得另開路徑。
+2. 內容腳本**不可寫偏好 storage**；寫入一律經背景（`PRIVILEGED_MESSAGE_TYPES`）。
+3. `onDemand` 與 `scope` 是正交開關，不互相綁架。
+4. 狀態只在真實結果後更新；批次失敗也要如實呈現。
+5. replace 模式靠 PUA marker（`\uE200+`），不可改 ASCII。
+6. 字幕 cue 用 id 認人，不用文字比對。
+7. EPUB 自動翻譯必須有 `autoRunning` 互斥。
+
+## 3. UI 色票紀律
+
+- 內容腳本／面板的顏色**一律引用 `src/shared/tokens.ts`**，禁止散落裸 hex。
+- 唯一例外：`shared/types/index.ts`（偏好預設值）、`options/index.ts`（設定頁）、
+  `ocr/detector.ts`（canvas 遮罩）。由 `tests/tokens.test.cjs` 強制。
+
+## 4. 卸載清理紀律
+
+- DOM／樣式／class 一律帶 `it-` 前綴。
+- 停止／卸載時必須清理：`removeEventListener`、`clearInterval/Timeout`、
+  `observer.disconnect()`、在途請求（AbortController）。
+
+## 5. 根因紀律
+
+- 修問題先找根因，寫進 HANDOVER（症狀→根因→修法）。
+- 必須覆蓋：首次翻譯、恢復原文、重複觸發、動態 DOM、頁面卸載、失敗重試。
+- 測試期望值落後於新功能時，先確認是「功能預期」再更新期望——
+  **禁止用放寬斷言來讓測試變綠**。
+
+## 6. 驗證門禁（全綠才 commit＋push＋交付）
+
+```
+npm run typecheck
+npm run build
+npm test            # 含 tokens / security / dom-consistency / e2e 等
+```
+
+動到影片管線另加 HANDOVER 列的 5 步（feature-flags、subtitle-srt、
+video-shortcut、e2e、test:youtube）。測不過就繼續修，不得把未經實測的版本交給使用者。

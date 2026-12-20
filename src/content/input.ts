@@ -6,6 +6,7 @@
 
 import type { LanguageCode, EngineId } from '../shared/types';
 import { sendMessage, injectStyle, readBooleanPreference, onBooleanPreferenceChange } from '../shared/utils';
+import { UI } from '../shared/tokens';
 
 // ============ State ============
 
@@ -30,8 +31,8 @@ const CSS = `
 .it-input-preview {
   position: absolute;
   z-index: 2147483000;
-  background: #1f2937;
-  color: #f9fafb;
+  background: ${UI.inputPanel};
+  color: ${UI.inputText};
   border-radius: 8px;
   padding: 10px 14px;
   font-family: system-ui, -apple-system, sans-serif;
@@ -63,8 +64,8 @@ const CSS = `
   font-size: 11px;
 }
 .it-input-preview button.it-primary {
-  background: #10b981;
-  border-color: #10b981;
+  background: ${UI.success};
+  border-color: ${UI.success};
 }
 .it-input-preview button:hover { opacity: 0.85; }
 @keyframes it-input-fade {
@@ -79,7 +80,7 @@ const CSS = `
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s;
-  background: #4f46e5;
+  background: ${UI.brand};
   border-radius: 4px;
   display: flex;
   align-items: center;
