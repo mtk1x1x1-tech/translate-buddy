@@ -2,6 +2,16 @@
 
 Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 
+## v1.8.3 更新說明
+
+工程紀律版：參考 FluentRead 把「寫在文檔裡的規範」升級成「測試強制的規範」。
+
+1. **UI 色票集中管理**：新增 `src/shared/tokens.ts` 作為介面顏色的唯一來源，內容腳本（網頁／PDF／影片／EPUB／漫畫／輸入框）散落的裸色碼全部改為引用語義色票。使用者可調的偏好預設值屬於資料，仍留在型別定義。
+2. **色票門禁測試**：新增 `tests/tokens.test.cjs`，掃描 `src/` 下所有 TypeScript 檔，發現未經色票的裸色碼即測試失敗（白名單：tokens 本身、型別預設值、設定頁、OCR 遮罩）。
+3. **`AGENTS.md` 開發原則**：六條可執行紀律——範圍、架構一致性、色票、卸載清理、根因修復、驗證門禁；違反任何一條＝測試不過＝不能交付。
+4. **測試鏈強化**：`npm test` 現在包含 TypeScript 檢查與色票門禁；修復漫畫測試 3 個因新功能（Webtoon 直向長條、語氣設定、預設字型）造成的過期期望，10/10 全綠。
+5. **清理**：暫存探針腳本移出版控目錄。
+
 ## v1.8.0 更新說明
 
 ### 第一輪：網頁排版、翻譯排程與字幕
@@ -68,6 +78,7 @@ translate-buddy/
 │   └── shared/
 │       ├── engines/          # 各翻譯引擎實作 + 錯誤降級鏈
 │       ├── storage/          # Chrome Storage + AES-256-GCM API Key 加密
+│       ├── tokens.ts         # UI 色票唯一來源（tests/tokens.test.cjs 強制）
 │       ├── types/            # 型別定義
 │       ├── utils/            # 佇列、信號量、重試、去抖動等
 │       └── i18n/             # 多語系 UI 文案
@@ -82,8 +93,10 @@ npm install          # 安裝相依套件（含 pdfjs-dist，建置時自動複�
 npm run dev          # watch 模式
 npm run build        # 正式建置 → dist/
 npm run typecheck    # TypeScript 檢查
-npm test             # 測試
+npm test             # 全部測試（建置 + 檢查 + 色票門禁 + e2e）
 ```
+
+開發前請讀 [AGENTS.md](AGENTS.md)：所有網頁翻譯走 `pagePayload`、內容腳本不寫偏好 storage、UI 顏色一律引用 `src/shared/tokens.ts`、DOM/class 帶 `it-` 前綴並確實清理、全綠才交付。
 
 ## 安裝測試
 
@@ -96,7 +109,7 @@ npm test             # 測試
 
 | 快速鍵 | 功能 |
 |---|---|
-| `Alt+T` | 切換頁面翻譯 |
+| `Alt+Q` | 切換頁面翻譯 |
 | `Alt+P` | 開啟側邊欄 |
 | `Alt+O` | 開啟設定 |
 | `Alt+M` | 翻譯此頁漫畫 |
