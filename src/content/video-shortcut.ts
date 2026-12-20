@@ -1,3 +1,5 @@
+import { UI } from '../shared/tokens';
+
 export function videoUnderPoint(videos: Iterable<HTMLVideoElement>, x: number, y: number) {
   for (const video of videos) {
     if (!video.isConnected) continue;
@@ -23,7 +25,7 @@ export function installVideoShortcut(start: (video: HTMLVideoElement) => void) {
   button.type = 'button';
   button.title = '翻譯小助手：翻譯這部影片';
   button.setAttribute('aria-label', button.title);
-  button.style.cssText = 'display:block;width:34px;height:34px;padding:3px;border:1px solid #999;border-radius:8px;background:#fff;cursor:pointer';
+  button.style.cssText = `display:block;width:34px;height:34px;padding:3px;border:1px solid ${UI.muted};border-radius:8px;background:white;cursor:pointer`;
   const icon = document.createElement('img');
   icon.src = chrome.runtime.getURL('assets/icons/icon32.png');
   icon.alt = '譯';

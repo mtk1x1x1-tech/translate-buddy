@@ -1,3 +1,5 @@
+import { UI } from '../shared/tokens';
+
 let cancelPicker: (() => void) | undefined;
 
 /** Prefer a unique ID; otherwise anchor a structural path at the nearest stable ID or landmark. */
@@ -30,8 +32,8 @@ export function pickPageSection(onPick: (selector: string) => void): void {
   const overlay = document.createElement('div');
   const hint = document.createElement('div');
   overlay.setAttribute('aria-hidden', 'true');
-  overlay.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #298cff;background:#298cff20;box-sizing:border-box';
-  hint.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;top:12px;left:50%;transform:translateX(-50%);background:#142235;color:white;padding:8px 12px;border-radius:8px;font:14px system-ui';
+  overlay.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;border:2px solid ${UI.select};background:${UI.select}20;box-sizing:border-box`;
+  hint.style.cssText = `position:fixed;z-index:2147483647;pointer-events:none;top:12px;left:50%;transform:translateX(-50%);background:${UI.hintBar};color:white;padding:8px 12px;border-radius:8px;font:14px system-ui`;
   hint.textContent = '點選要翻譯的區塊 · ↑ 擴大 / ↓ 縮小 · Enter 確認 · Esc 取消';
   hint.setAttribute('role', 'status');
   overlay.hidden = true;

@@ -7,6 +7,7 @@ import type { LanguageCode, EngineId, UserPreferences } from '../shared/types';
 import { sendMessage, downloadText, sleep, truncateText as truncate, escapeHtml, readBooleanPreference, onBooleanPreferenceChange } from '../shared/utils';
 import { availableEngines } from '../shared/engine-settings';
 import { nearbyTranslationContext, readAIContextPreference } from '../shared/page-settings';
+import { UI } from '../shared/tokens';
 
 // ============ PDF.js Integration ============
 
@@ -190,7 +191,7 @@ function createPanel(): HTMLElement {
     </div>
     <div class="it-pdf-progress"></div>
     <div class="it-pdf-content">
-      <div class="it-pdf-empty" style="text-align:center;color:#9ca3af;padding:40px 20px;">
+      <div class="it-pdf-empty" style="text-align:center;color:${UI.muted};padding:40px 20px;">
         點擊「開始翻譯」提取並翻譯此 PDF
       </div>
     </div>
@@ -398,7 +399,7 @@ async function translatePdf(targetLang: LanguageCode): Promise<void> {
 
   const total = segments.length;
   progress!.classList.add('it-active');
-  progress!.style.color = failCount > 0 ? '#b91c1c' : '';
+  progress!.style.color = failCount > 0 ? UI.danger : '';
   if (okCount === 0 && total > 0) {
     progress!.textContent = `✗ 翻譯失敗：${lastError || '未取得任何譯文'}`;
   } else if (failCount > 0) {
@@ -419,7 +420,7 @@ function showPdfError(message: string): void {
   if (!pdfState?.container) return;
   const content = pdfState.container.querySelector('.it-pdf-content') as HTMLElement;
   if (content) {
-    content.innerHTML = `<div style="color:#ef4444;padding:20px;text-align:center;">${escapeHtml(message)}</div>`;
+    content.innerHTML = `<div style="color:${UI.danger};padding:20px;text-align:center;">${escapeHtml(message)}</div>`;
   }
 }
 

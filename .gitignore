@@ -22,3 +22,6 @@ Thumbs.db
 *.log
 .vscode/
 .idea/
+
+# Local backups (tmp probes moved out of tests)
+_backup/

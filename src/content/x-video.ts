@@ -2,6 +2,7 @@ import { sendMessage } from '../shared/utils';
 import { availableEngines } from '../shared/engine-settings';
 import { backgroundWithOpacity, stripSoundTags } from '../shared/subtitle';
 import type { UserPreferences } from '../shared/types';
+import { UI, VIDEO_FALLBACK } from '../shared/tokens';
 
 interface LocalRecognition {
   processLocally: boolean;
@@ -87,7 +88,7 @@ export function installXVideoControl(
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;z-index:2147483646;transform:translateX(-50%);'
       + 'max-width:min(80vw,520px);padding:8px 14px;border-radius:8px;'
-      + 'background:rgba(18,18,18,.92);color:#fff;font:14px/1.5 system-ui;'
+      + 'background:rgba(18,18,18,.92);color:white;font:14px/1.5 system-ui;'
       + 'text-align:center;display:none;pointer-events:none';
     document.body.appendChild(el);
     notice = el;
@@ -156,7 +157,7 @@ export function installXVideoControl(
         const btn = document.createElement('button');
         btn.textContent = label;
         btn.style.cssText = 'margin-top:6px;font:inherit;padding:4px 12px;border-radius:6px;'
-          + 'border:1px solid #6b6b6b;background:#2b2b2b;color:#fff;cursor:pointer';
+          + `border:1px solid ${UI.noticeBorder};background:${UI.noticeButton};color:white;cursor:pointer`;
         btn.onclick = event => {
           if (!event.isTrusted) return;
           el.style.display = 'none';
@@ -268,14 +269,14 @@ export function installXVideoControl(
       const translatedEl = document.createElement('span');
       const scale = preferences.videoFontSize ?? 1;
       const originalBg = backgroundWithOpacity(
-        preferences.videoOriginalBg ?? '#000000',
+        preferences.videoOriginalBg ?? VIDEO_FALLBACK.originalBg,
         preferences.videoOriginalBgOpacity ?? (preferences.videoOriginalBg === 'transparent' ? 0 : 100));
-      originalEl.style.cssText = `font-size:${1.1 * scale * 18}px;font-weight:600;line-height:1.4;color:${preferences.videoOriginalColor ?? '#ffffff'};background:${originalBg};text-shadow:0 1px 3px rgba(0,0,0,.8);padding:${originalBg === 'transparent' ? '0' : '2px 10px'};border-radius:6px`;
+      originalEl.style.cssText = `font-size:${1.1 * scale * 18}px;font-weight:600;line-height:1.4;color:${preferences.videoOriginalColor ?? VIDEO_FALLBACK.originalColor};background:${originalBg};text-shadow:0 1px 3px rgba(0,0,0,.8);padding:${originalBg === 'transparent' ? '0' : '2px 10px'};border-radius:6px`;
       const translatedBg = backgroundWithOpacity(
-        preferences.videoTranslatedBg ?? '#4f46e5',
+        preferences.videoTranslatedBg ?? VIDEO_FALLBACK.translatedBg,
         preferences.videoTranslatedBgOpacity ?? 85);
       const translatedClear = translatedBg === 'transparent';
-      translatedEl.style.cssText = `font-size:${scale * 18}px;line-height:1.5;color:${preferences.videoTranslatedColor ?? '#ffffff'};background:${translatedBg};padding:${translatedClear ? '0' : '3px 12px'};border-radius:6px;max-width:95%;transition:opacity .15s;${translatedClear ? 'text-shadow:0 1px 3px rgba(0,0,0,.85);' : ''}`;
+      translatedEl.style.cssText = `font-size:${scale * 18}px;line-height:1.5;color:${preferences.videoTranslatedColor ?? VIDEO_FALLBACK.translatedColor};background:${translatedBg};padding:${translatedClear ? '0' : '3px 12px'};border-radius:6px;max-width:95%;transition:opacity .15s;${translatedClear ? 'text-shadow:0 1px 3px rgba(0,0,0,.85);' : ''}`;
       const order = preferences.videoOrder ?? 'original-first';
       originalEl.style.order = order === 'translated-first' ? '2' : '1';
       translatedEl.style.order = order === 'translated-first' ? '1' : '2';

@@ -7,6 +7,7 @@
 import type { LanguageCode } from '../shared/types';
 import { sendMessage, readBooleanPreference, onBooleanPreferenceChange } from '../shared/utils';
 import { nearbyTranslationContext, readAIContextPreference } from '../shared/page-settings';
+import { UI } from '../shared/tokens';
 
 // ============ EPUB Detection ============
 
@@ -73,7 +74,7 @@ async function translateVisibleParagraphs(targetLang: LanguageCode): Promise<voi
         span.textContent = `✗ ${message}`;
         span.classList.remove('it-loading');
         span.classList.add('it-translation-error');
-        span.style.color = '#ef4444';
+        span.style.color = UI.danger;
       }
       // Mark as error (never "true") so the failure is visible and auditable.
       p.setAttribute('data-it-epub-translated', 'error');
@@ -127,7 +128,7 @@ async function translateVisibleParagraphs(targetLang: LanguageCode): Promise<voi
               span.textContent = '✗ 未取得譯文';
               span.classList.remove('it-loading');
               span.classList.add('it-translation-error');
-              span.style.color = '#ef4444';
+              span.style.color = UI.danger;
               p.setAttribute('data-it-epub-translated', 'error');
               failCount++;
               lastError = lastError || '引擎未回傳譯文';
@@ -179,7 +180,7 @@ function createEpubPanel(): HTMLElement {
       </select>
     </div>
     <button class="it-epub-translate-btn">翻譯當前頁面</button>
-    <button class="it-epub-auto-btn" style="background:#10b981;">自動翻譯（滾動時）</button>
+    <button class="it-epub-auto-btn" style="background:${UI.success};">自動翻譯（滾動時）</button>
     <div class="it-epub-status"></div>
   `;
 
@@ -206,12 +207,12 @@ function createEpubPanel(): HTMLElement {
     if (btn.getAttribute('data-auto') === 'on') {
       btn.removeAttribute('data-auto');
       btn.textContent = '自動翻譯（滾動時）';
-      btn.style.background = '#10b981';
+      btn.style.background = UI.success;
       stopAutoTranslate();
     } else {
       btn.setAttribute('data-auto', 'on');
       btn.textContent = '停止自動翻譯';
-      btn.style.background = '#ef4444';
+      btn.style.background = UI.danger;
       startAutoTranslate(langSelect.value as LanguageCode);
     }
   });
@@ -291,7 +292,7 @@ async function initEpub(): Promise<void> {
 
   const fab = document.createElement('button');
   fab.id = 'it-epub-fab';
-  fab.style.cssText = 'position:fixed;bottom:80px;right:20px;z-index:2147483000;padding:10px 18px;background:#4f46e5;color:white;border:none;border-radius:24px;cursor:pointer;font-size:14px;box-shadow:0 4px 16px rgba(79,70,229,0.4);';
+  fab.style.cssText = `position:fixed;bottom:80px;right:20px;z-index:2147483000;padding:10px 18px;background:${UI.brand};color:white;border:none;border-radius:24px;cursor:pointer;font-size:14px;box-shadow:0 4px 16px ${UI.brand}66;`;
   fab.textContent = '📚 電子書翻譯';
   fab.addEventListener('click', () => {
     if (!epubState!.panel) epubState!.panel = createEpubPanel();
