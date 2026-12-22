@@ -145,6 +145,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       line-break: strict; white-space: normal; }
     .mark.manga { font-family: var(--manga-font, system-ui, sans-serif);
       font-size: var(--manga-size, var(--manga-auto-size, 14px)); }
+    .mark.sfx { font-style: italic; border: 1px dashed ${UI.markOutline}; }
     .marks.editing .mark.manga { pointer-events: auto; cursor: pointer; outline: 2px solid ${UI.markOutline}; }
     .mark.missing { display: none; }
     .marks.editing .mark.missing { display: grid; background: ${UI.markMissingBg}; }
@@ -261,6 +262,10 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
     const surface = image ?? (firstSurface === surfaceAt(region.x + region.width - 1, region.y + region.height - 1)
       ? firstSurface : null);
     const originalSource = surface instanceof HTMLImageElement ? surface.currentSrc : undefined;
+    // Feature 2: stable per-image key so manual bubble corrections survive a
+    // reload of the same image. Manual selections without a discoverable image
+    // source get undefined and translate without persisting.
+    const imageKey = automaticImage?.imageUrl ?? originalSource;
     const initialRect = surface?.getBoundingClientRect();
     const initialScrollX = scrollX;
     const initialScrollY = scrollY;
@@ -364,7 +369,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
         try {
           const response = await chrome.runtime.sendMessage({
             type: 'CAPTURE_IMAGE_REGION',
-            payload: { correction: { text, vertical: direction.checked, mode } },
+            payload: { correction: { text, vertical: direction.checked, mode }, imageKey },
           });
           if (!editor.isConnected || signal.aborted) return;
           if (!response?.ok || !response.data?.translated) throw new Error(response?.error?.message || '重翻失敗');
@@ -441,6 +446,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
         if (editable) marker.setAttribute('aria-label', `修正氣泡：${block.text || '漏掉的氣泡'}`);
         if (!translation) marker.classList.add('missing');
         marker.classList.add('manga');
+        if (block.sfx) marker.classList.add('sfx');
         const width = region.width * block.width;
         const height = region.height * block.height;
         Object.assign(marker.style, {
@@ -533,6 +539,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
           payload: {
             token, box, imageData: automaticImage?.data, imageUrl: automaticImage?.imageUrl, progressId,
             offscreen: automaticImage?.offscreen === true || undefined,
+            imageKey,
           },
         });
       } finally {
@@ -743,7 +750,8 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
               if (nextData && nextData.length <= 8_000_000) {
                 await chrome.runtime.sendMessage({
                   type: 'CAPTURE_IMAGE_REGION',
-                  payload: { token, box: { x: 0, y: 0, width: 1, height: 1 }, imageData: nextData, prefetch: true },
+                  payload: { token, box: { x: 0, y: 0, width: 1, height: 1 }, imageData: nextData, prefetch: true,
+                    imageKey: next.currentSrc || next.src || undefined },
                 }).catch(() => {});
               }
             }

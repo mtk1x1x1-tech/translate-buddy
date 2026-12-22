@@ -85,6 +85,19 @@ export function cleanJapaneseOcr(text: string, confidence: number): string | und
   return clean;
 }
 
+/** 擬音語／擬態語（音效） heuristic: sound effects are drawn as loose,
+ * often vertical katakana outside speech balloons — short, katakana-heavy,
+ * or repeated glyphs (ドドド). Dialogue is longer, mixed-script, and sits
+ * inside balloons, so the vertical + katakana/repetition test separates them. */
+export function looksLikeSoundEffect(text: string, vertical = true): boolean {
+  const clean = text.normalize('NFKC').replace(/\s/g, '');
+  if (!clean || clean.length > 30) return false;
+  const katakana = clean.match(/[\p{Script=Katakana}]/gu)?.length ?? 0;
+  if (!katakana) return false;
+  return vertical === true &&
+    ((katakana / clean.length >= .7 && clean.length <= 16) || /(.)\1{2,}/u.test(clean));
+}
+
 export function containsCenter(box: ImageBox, other: ImageBox): boolean {
   const x = other.x + other.width / 2;
   const y = other.y + other.height / 2;
