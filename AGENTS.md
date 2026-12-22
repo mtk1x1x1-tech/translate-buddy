@@ -47,10 +47,15 @@ npm test            # 含 tokens / security / dom-consistency / e2e 等
 ```
 
 - **提交前快速門禁**：`.githooks/pre-commit` 跑 `npm run test:fast`
-  （security＋tokens＋dom-consistency，秒級）。 clone 後先跑一次
+  （security＋tokens＋engines-architecture＋dom-consistency，秒級）。 clone 後先跑一次
   `npm run hooks:install` 啟用；紅燈＝先修再 commit。
 - 新增任何外部端點（fetch 位址）必須同步更新 `PRIVACY.md` 的端點表，
-  否則視為交付未完成。
+  否則視為交付未完成。此規則由 `tests/engines-architecture.test.cjs` 強制：
+  createEngine switch 覆蓋所有 EngineId、引擎類別自足於引擎檔、
+  引擎層只依賴 shared、引擎檔所有 fetch 主機列於 PRIVACY.md。
+- **回聲紀律**（學 FluentRead resultValidation）：source≠target 且整批原樣回傳
+  ＝視為失敗、走備援；實作於 `src/shared/engines/resultValidation.ts`（純函數）。
+  部分回聲（專有名詞、數字）不干預。
 
 動到影片管線另加 HANDOVER 列的 5 步（feature-flags、subtitle-srt、
 video-shortcut、e2e、test:youtube）。測不過就繼續修，不得把未經實測的版本交給使用者。
