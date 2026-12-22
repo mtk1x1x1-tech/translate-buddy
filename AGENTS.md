@@ -53,9 +53,10 @@ npm test            # 含 tokens / security / dom-consistency / e2e 等
   否則視為交付未完成。此規則由 `tests/engines-architecture.test.cjs` 強制：
   createEngine switch 覆蓋所有 EngineId、引擎類別自足於引擎檔、
   引擎層只依賴 shared、引擎檔所有 fetch 主機列於 PRIVACY.md。
-- **回聲紀律**（學 FluentRead resultValidation）：source≠target 且整批原樣回傳
-  ＝視為失敗、走備援；實作於 `src/shared/engines/resultValidation.ts`（純函數）。
-  部分回聲（專有名詞、數字）不干預。
+- **回聲＋亂碼紀律**（直接移植 FluentRead `resultValidation.ts`，GPL-3.0，
+  經使用者同意抄程式碼）：source≠target 且整批原樣回傳或整批亂碼
+  ＝視為失敗、走備援；實作於 `src/shared/engines/resultValidation.ts`（純函數），
+  驗證於 `tests/result-validation.test.cjs`。部分回聲（專有名詞、數字）不干預。
 
 動到影片管線另加 HANDOVER 列的 5 步（feature-flags、subtitle-srt、
 video-shortcut、e2e、test:youtube）。測不過就繼續修，不得把未經實測的版本交給使用者。
