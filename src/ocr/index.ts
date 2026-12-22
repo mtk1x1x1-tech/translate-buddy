@@ -1,6 +1,6 @@
 import { createWorker, OEM, PSM, type Worker } from 'tesseract.js';
 import type { ImageBox, ImageMode, ImageText, MangaOcrQuality, OcrLanguage } from '../shared/image';
-import { cleanJapaneseOcr, containsCenter, findMangaBubbles } from './bubbles';
+import { cleanJapaneseOcr, containsCenter, findMangaBubbles, looksLikeSoundEffect } from './bubbles';
 import { detectMangaText, overlap, releaseMangaDetector, warmMangaDetector } from './detector';
 import { CHARSPOT_CACHE, charspotReader, charspotUrls, readCharspot, releaseCharspot } from './charspot';
 import { releaseGpuDetector } from './gpu-bridge';
@@ -237,6 +237,11 @@ async function recognize(
     const page = await recognizePage(worker ?? await getWorker(language), canvas, mode, vertical);
     recovered.push(...page.filter(block => !recovered.some(entry =>
       containsCenter(entry, block) || overlap(entry, block) >= .3 || overlap(block, entry) >= .3)));
+  }
+  // Flag sound effects so the translation prompt and UI can treat them
+  // differently from dialogue (manga feature 4).
+  for (const block of recovered) {
+    if (looksLikeSoundEffect(block.text, block.vertical === true)) block.sfx = true;
   }
   return recovered;
 }

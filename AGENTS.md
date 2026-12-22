@@ -16,6 +16,9 @@
 5. replace 模式靠 PUA marker（`\uE200+`），不可改 ASCII。
 6. 字幕 cue 用 id 認人，不用文字比對。
 7. EPUB 自動翻譯必須有 `autoRunning` 互斥。
+8. 漫畫人工修正持久化（`mangaCorrections`）只由背景讀寫：依圖片 URL 鍵、
+   上限 200 張圖（`trimMangaCorrectionStore`）；內容腳本只送 `imageKey`，
+   不直接寫 storage。無穩定圖片鍵（人工框選）＝不持久化，如實呈現。
 
 ## 3. UI 色票紀律
 

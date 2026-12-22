@@ -29,6 +29,17 @@ test('manga sorts blocks within each row while preserving their coordinates', ()
   assert.deepEqual(orderMangaBlocks([bottom, right, left], false), [left, right, bottom]);
 });
 
+test('layout description gives reading order, coordinates, direction and SFX marks', () => {
+  const { describeMangaLayout } = load('src/shared/image.ts');
+  const description = describeMangaLayout([
+    { text: 'a', x: .1, y: .2, width: .1, height: .05, vertical: true, sfx: true },
+    { text: 'b', x: .5, y: .3, width: .1, height: .05 },
+  ]);
+  assert.ok(description.includes('1(10,20,豎,音效)'));
+  assert.ok(description.includes('2(50,30,橫)'));
+  assert.ok(description.includes('音效'));
+});
+
 test('launching on Korean webtoon readers auto-switches to Korean OCR', () => {
   const { mangaLaunch } = load('src/shared/image.ts');
   const settings = { language: 'eng', direction: 'rtl', quality: 'hybrid', specialized: true };
@@ -370,6 +381,8 @@ test('image and manga place long translations over the OCR coordinates', async (
       await new Promise(resolve => setImmediate(resolve));
       assert.deepEqual(requests[1].payload, {
         correction: { text: '修正した原文', vertical: true, mode: 'manga-rtl' },
+        // v1.8.8: corrections persist keyed to this image's URL.
+        imageKey: 'https://example.test/picture.png',
       });
       assert.equal(layer.children[0].children[0].textContent, '修正後的譯文');
       assert.equal(requests.length, 2, 'editing one bubble should not repeat OCR');

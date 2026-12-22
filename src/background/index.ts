@@ -21,7 +21,11 @@ import { generateId, extractDomain } from '../shared/utils';
 import { captureImage, startImageSelection, stopImageSelection } from './image';
 import { MANGA_CLOUD_REVIEW_KEY, MANGA_OFFLINE_KEY } from '../shared/manga-offline';
 import {
-  cleanMangaTranslation, mangaLaunch, mangaSettings, IMAGE_SETTINGS_KEYS, KDRAMA_TONE_PROMPT,
+  MANGA_CORRECTIONS_KEY, applyMangaCorrections, correctionBlockKey, trimMangaCorrectionStore,
+  type MangaCorrectionStore,
+} from '../shared/manga-corrections';
+import {
+  cleanMangaTranslation, describeMangaLayout, mangaLaunch, mangaSettings, IMAGE_SETTINGS_KEYS, KDRAMA_TONE_PROMPT,
   type ImageMode, type ImageText, type ImageTone, type MangaOcrQuality, type OcrLanguage,
 } from '../shared/image';
 // ★ 付費牆已停用：hasPremiumEngine / getCurrentTier 一律回傳「開放」，僅保留 API 相容性。
@@ -410,11 +414,15 @@ const messageHandlers: Record<string, MessageHandler> = {
   'STOP_AUTO_IMAGE': (payload, sender) => stopImageSelection(payload.token, sender),
   'CAPTURE_IMAGE_REGION': async (payload, sender) => {
     const [prefs, offlineSettings] = await Promise.all([
-      getPreferences(), chrome.storage.local.get([MANGA_OFFLINE_KEY, MANGA_CLOUD_REVIEW_KEY, 'imageTone']),
+      getPreferences(), chrome.storage.local.get([MANGA_OFFLINE_KEY, MANGA_CLOUD_REVIEW_KEY, 'imageTone', MANGA_CORRECTIONS_KEY]),
     ]);
     const preferOffline = offlineSettings[MANGA_OFFLINE_KEY] === true && prefs.targetLanguage === 'zh-TW';
     const cloudReview = preferOffline && offlineSettings[MANGA_CLOUD_REVIEW_KEY] === true;
     const tone: ImageTone = offlineSettings.imageTone === 'kdrama' ? 'kdrama' : 'off';
+    // Manual bubble corrections remembered for this image (feature 2). Only
+    // images with a stable source URL (automatic readers) can persist; manual
+    // selections translate without persisting.
+    const corrections = (offlineSettings[MANGA_CORRECTIONS_KEY] as MangaCorrectionStore | undefined);
     // 韓劇語氣只有 LLM 引擎（支援 system prompt）做得到：預設引擎是純機器翻譯時，
     // 改送第一個已設定好的 LLM 引擎；找不到就維持原引擎（語氣要求會被忽略）。
     const toneEngine = tone === 'kdrama' && !isLlmEngine(prefs.defaultEngine)
@@ -442,16 +450,20 @@ const messageHandlers: Record<string, MessageHandler> = {
         usedCloud = true;
         ({ translations } = await handleTranslateBatch({
           texts, sourceLang, targetLang: prefs.targetLanguage, skipEngines,
+          // Spatial context (feature 1): reading order + coordinates + direction +
+          // SFX marks, so the engine can use nearby lines without seeing the art.
+          context: describeMangaLayout(blocks),
           ...(engine === 'auto' && toneEngine ? { engine: toneEngine } : {}),
         }, [
           resolveSystemPrompt(prefs),
-          'Translate manga dialogue into natural, concise speech. Keep one output line per bubble, in order. Use nearby lines for context. Do not invent extra dialogue or explanations.',
+          'Translate manga dialogue into natural, concise speech. Keep one output line per bubble, in order. The reference data lists each line in reading order with its page position (x%,y%), direction (豎/橫) and 音效 marks — use it for context (pronoun and speaker resolution); render 音效 lines as sound descriptions, not speaker dialogue. Do not invent extra dialogue or explanations.',
           tone === 'kdrama' ? KDRAMA_TONE_PROMPT : '',
         ].filter(Boolean).join('\n')));
       }
-      return blocks.map((block, i) => block.vertical
+      const results = blocks.map((block, i) => block.vertical
         ? cleanMangaTranslation(translations[i], block.text, prefs.targetLanguage)
         : translations[i]);
+      return applyMangaCorrections(corrections, payload.imageKey, blocks, results).translations;
     };
 
     if (payload.correction !== undefined) {
@@ -465,6 +477,19 @@ const messageHandlers: Record<string, MessageHandler> = {
       const reviewed = cloudReview ? await translate([block], mode, undefined, 'cloud').catch(() => []) : [];
       const translated = reviewed[0] || (await translate([block], mode))[0];
       if (!translated?.trim()) throw new Error('翻譯引擎未回傳譯文');
+      // Persist the correction keyed to this image (feature 2) so a reload of
+      // the same image re-applies it. No imageKey (manual selection) = no store.
+      const imageKey = typeof payload.imageKey === 'string' ? payload.imageKey.trim() : '';
+      if (imageKey) {
+        const store: MangaCorrectionStore = { ...(corrections ?? {}) };
+        // Re-insert so this image counts as most recently corrected when trimming.
+        delete store[imageKey];
+        store[imageKey] = {
+          ...(store[imageKey] ?? {}),
+          [correctionBlockKey(text.trim(), vertical)]: { text: text.trim(), vertical, translated },
+        };
+        await chrome.storage.local.set({ [MANGA_CORRECTIONS_KEY]: trimMangaCorrectionStore(store) });
+      }
       return { translated };
     }
 

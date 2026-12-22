@@ -8,6 +8,8 @@ export interface ImageBox {
 export interface ImageText extends ImageBox {
   text: string;
   vertical?: boolean;
+  /** 擬音語/音效 block flagged by the OCR heuristic (translated as sound, not dialogue). */
+  sfx?: boolean;
 }
 
 export function cleanMangaTranslation(translated: string | undefined, original: string, target: string): string {
@@ -150,6 +152,21 @@ export function mangaTypography(value?: { font?: string; size?: number }) {
 
 export function orderMangaBlocks(blocks: ImageText[], rightToLeft: boolean): ImageText[] {
   // shortcut: rows based on OCR block positions; irregular panel layouts need panel detection.
+  if (blocks.length && blocks.filter(block => block.vertical === true).length * 2 >= blocks.length) {
+    // Vertical script (竖排) reads in columns, not rows: grouping by y would
+    // split one column across several rows. Group by x proximity instead,
+    // order columns right-to-left (or left-to-right), top-to-bottom inside.
+    const columns: ImageText[][] = [];
+    for (const block of [...blocks].sort((a, b) => a.x - b.x)) {
+      const column = columns[columns.length - 1];
+      const first = column?.[0];
+      if (first && block.x - first.x <= Math.min(first.width, 0.08)) column.push(block);
+      else columns.push([block]);
+    }
+    const direction = rightToLeft ? -1 : 1;
+    columns.sort((a, b) => direction * ((a[0].x + a[0].width / 2) - (b[0].x + b[0].width / 2)));
+    return columns.flatMap(column => column.sort((a, b) => a.y - b.y));
+  }
   const rows: ImageText[][] = [];
   for (const block of [...blocks].sort((a, b) => a.y - b.y)) {
     const row = rows[rows.length - 1];
@@ -159,4 +176,16 @@ export function orderMangaBlocks(blocks: ImageText[], rightToLeft: boolean): Ima
   }
   const direction = rightToLeft ? -1 : 1;
   return rows.flatMap(row => row.sort((a, b) => direction * (a.x - b.x)));
+}
+
+/** Compact spatial description of manga blocks in reading order. Sent to the
+ * translation engine as reference data so it can use nearby lines for context
+ * (pronoun resolution, speaker attribution) without seeing the artwork.
+ * Coordinates are page percentages; 豎/橫 marks the text direction, 音效 marks
+ * sound-effect lines. */
+export function describeMangaLayout(blocks: readonly ImageText[]): string {
+  const parts = blocks.slice(0, 60).map((block, index) =>
+    `${index + 1}(${Math.round(block.x * 100)},${Math.round(block.y * 100)},` +
+    `${block.vertical === true ? '豎' : '橫'}${block.sfx ? ',音效' : ''})`);
+  return `台詞版面資料（閱讀順序；括號內為頁面百分比座標 x,y、排列方向、是否音效）：${parts.join(' ')}`;
 }
