@@ -508,6 +508,23 @@
             <button id="glossary-export" class="btn btn-secondary">匯出 CSV</button>
           </div>
         </div>
+
+        <div class="field-group">
+          <h3>替換規則（前置／後置）</h3>
+          <p class="hint">前置＝送引擎前修改原文（修 OCR 常見錯誤、把不翻的片段換成佔位符）；後置＝譯文回來後修改（修慣用譯法、把佔位符換回原文）。使用正規表示式（regex），取代可參考 $1 捕獲群。網頁、漫畫、字幕、PDF 等所有翻譯流程自動套用。</p>
+          <table class="glossary-table">
+            <thead>
+              <tr>
+                <th>樣式（regex）</th>
+                <th>取代為</th>
+                <th>套用時機</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="replacement-entries"></tbody>
+          </table>
+          <button id="replacement-add-row" class="btn btn-secondary">＋ 新增規則</button>
+        </div>
       </section>
 
       <!-- ============ Prompts ============ -->

@@ -29,6 +29,7 @@ import { translationBatchSize } from '../engine-settings';
 import { TranslationLane } from '../translation-lane';
 import { applyGlossaryReplacements, stripPrivateUseExceptMarkers } from '../utils';
 import { isUnchangedTranslationResponse, isLikelyCorruptedMojibakeResponse } from './resultValidation';
+import { applyReplacementRules } from '../replacements';
 
 /** Pull a human-readable line out of an API error body (OpenAI/Anthropic/Gemini shapes). */
 function extractServerMessage(data: Record<string, unknown>): string {
@@ -2014,6 +2015,11 @@ export async function translateWithFallback(
 ): Promise<TranslationResponse> {
   const prefs = await getPreferences();
   await hydrateCooldowns();
+  // 前置／後置替換字典（血統自 cotrans）：pre 修原文（OCR 錯誤、佔位符），
+  // post 修譯文（慣用譯法、還原佔位符）。空清單＝完全不改文字。
+  const allRules = prefs.replacementRules ?? [];
+  const preRules = allRules.filter(r => r.phase === 'pre');
+  const postRules = allRules.filter(r => r.phase === 'post');
   const enginesToTry = [...new Set([request.engine, ...fallbackEngines])].filter(
     id => id && !(prefs.hiddenEngines ?? []).includes(id) && !skipEngines.includes(id)
   );
@@ -2071,12 +2077,38 @@ export async function translateWithFallback(
         const batchTexts = texts.slice(i, i + size);
         i += batchTexts.length;
         const { priority = 1, ...input } = request;
-        const part = { ...input, systemPrompt: request.systemPrompt || resolveSystemPrompt(prefs), engine: protocol, text: batchTexts };
-        const r = await lane.run(JSON.stringify([part, config]), priority, batchTexts.length, () => engine.translate(part));
-        results.push(r);
-        for (const t of alignTranslations(batchTexts, r.translations)) {
-          translations.push({ ...t, index: translations.length });
+        // 前置替換：送引擎前修改文字（修 OCR 錯誤、不翻片段換佔位符）。
+        const sentTexts = preRules.length
+          ? batchTexts.map(t => {
+              const r = applyReplacementRules(t, preRules, 'pre');
+              if (r.skipped) console.warn(`前置替換規則有 ${r.skipped} 條非法 regex，已跳過`);
+              return r.text;
+            })
+          : batchTexts;
+        const part = { ...input, systemPrompt: request.systemPrompt || resolveSystemPrompt(prefs), engine: protocol, text: sentTexts };
+        const laneKey = JSON.stringify([part, config]);
+        const callBatch = () => lane.run(laneKey, priority, sentTexts.length, () => engine.translate(part));
+        let r = await callBatch();
+        let aligned = alignTranslations(sentTexts, r.translations);
+        // 行數 1:1 驗證（血統自 cotrans）：任何段落没對齊＝整批作廢重試一次。
+        // 重試後仍不符就保留空譯文（呼叫端以「未翻」呈現），不無限迴圈。
+        if (aligned.some(t => t.translated === '')) {
+          r = await callBatch();
+          aligned = alignTranslations(sentTexts, r.translations);
         }
+        results.push(r);
+        aligned.forEach((t, k) => {
+          const post = postRules.length
+            ? applyReplacementRules(t.translated, postRules, 'post')
+            : { text: t.translated, skipped: 0 };
+          if (postRules.length && post.skipped) console.warn(`後置替換規則有 ${post.skipped} 條非法 regex，已跳過`);
+          translations.push({
+            // 還原 DOM 原文：前置替換可能改寫過它，呼叫端以原文比對 DOM。
+            original: batchTexts[k],
+            translated: post.text,
+            index: translations.length,
+          });
+        });
       }
       // 回聲＋亂碼偵測（抄自 FluentRead resultValidation，經使用者同意移植）：
       // 整批原樣回傳或整批亂碼＝這個引擎沒有產生可用翻譯→當成失敗、走備援。

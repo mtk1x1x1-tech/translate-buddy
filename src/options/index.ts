@@ -66,6 +66,7 @@ async function init(): Promise<void> {
   buildDomainLists();
   loadPreferenceValues();
   buildGlossaryUI();
+  renderReplacementEntries();
   bindEvents();
   setupVideoPacks();
   void loadMangaSettings();
@@ -433,6 +434,77 @@ function renderGlossaryEntries(): void {
   });
 }
 
+// ============ Replacement rules（前置／後置替換字典） ============
+
+/** 列級編輯各自存 patch，不走 savePreferences 全量（與術語表同一紀律）。 */
+function renderReplacementEntries(): void {
+  const tbody = $('replacement-entries');
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  (prefs.replacementRules ?? []).forEach((rule, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" value="${escapeHtml(rule.pattern)}" data-idx="${idx}" data-field="pattern" placeholder="例如：l33t|1337"></td>
+      <td><input type="text" value="${escapeHtml(rule.replacement)}" data-idx="${idx}" data-field="replacement" placeholder="例如：leet"></td>
+      <td><select data-idx="${idx}" data-field="phase">
+        <option value="pre"${rule.phase === 'pre' ? ' selected' : ''}>前置（原文）</option>
+        <option value="post"${rule.phase === 'post' ? ' selected' : ''}>後置（譯文）</option>
+      </select></td>
+      <td><button class="btn btn-danger delete-replacement" data-idx="${idx}">×</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  tbody.querySelectorAll('input, select').forEach(el => {
+    el.addEventListener('change', saveReplacementEntry);
+  });
+  tbody.querySelectorAll('.delete-replacement').forEach(btn => {
+    btn.addEventListener('click', deleteReplacementEntry);
+  });
+}
+
+async function saveReplacementEntry(event: Event): Promise<void> {
+  const el = event.target as HTMLInputElement | HTMLSelectElement;
+  const idx = Number(el.dataset.idx);
+  const field = el.dataset.field;
+  const rules = [...(prefs.replacementRules ?? [])];
+  if (!rules[idx]) return;
+  if (field === 'pattern') rules[idx].pattern = el.value;
+  else if (field === 'replacement') rules[idx].replacement = el.value;
+  else if (field === 'phase') rules[idx].phase = el.value === 'post' ? 'post' : 'pre';
+  prefs.replacementRules = rules;
+  try {
+    await send('UPDATE_PREFERENCES', { replacementRules: rules });
+  } catch (error) {
+    toast(`儲存失敗：${(error as Error).message}`, 'error');
+  }
+}
+
+async function deleteReplacementEntry(event: Event): Promise<void> {
+  const idx = Number((event.target as HTMLElement).dataset.idx);
+  const rules = (prefs.replacementRules ?? []).filter((_, i) => i !== idx);
+  prefs.replacementRules = rules;
+  renderReplacementEntries();
+  try {
+    await send('UPDATE_PREFERENCES', { replacementRules: rules });
+  } catch (error) {
+    toast(`刪除失敗：${(error as Error).message}`, 'error');
+  }
+}
+
+function addReplacementRow(): void {
+  const rules = [...(prefs.replacementRules ?? [])];
+  rules.push({
+    id: `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    pattern: '',
+    replacement: '',
+    phase: 'pre',
+  });
+  prefs.replacementRules = rules;
+  renderReplacementEntries();
+}
+
 // ============ Manga ============
 
 let manga: MangaSettings = mangaSettings(undefined);
@@ -711,6 +783,7 @@ function bindEvents(): void {
   $('glossary-add-row').addEventListener('click', addGlossaryRow);
   $('glossary-import').addEventListener('click', importGlossaryCsv);
   $('glossary-export').addEventListener('click', exportGlossaryCsv);
+  $('replacement-add-row').addEventListener('click', addReplacementRow);
 
   // Data
   $('data-export').addEventListener('click', exportData);

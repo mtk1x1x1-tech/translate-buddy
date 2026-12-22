@@ -44,6 +44,22 @@ export interface EngineConfig {
   customHeaders?: Record<string, string>;
 }
 
+/**
+ * 替換規則（血統自 cotrans 的前置／後置替換字典）。
+ * pre  ＝ 送引擎前修改原文：修 OCR 常見錯誤、把不翻片段換成佔位符。
+ * post ＝ 引擎回傳後修改譯文：修慣用譯法、把佔位符換回原文片段。
+ */
+export interface ReplacementRule {
+  id: string;
+  /** 樣式來源（不含斜線界定符） */
+  pattern: string;
+  /** 取代內容，支援 $1／$2 等捕獲群參照 */
+  replacement: string;
+  /** 樣式旗標，預設 'g' */
+  flags?: string;
+  phase: 'pre' | 'post';
+}
+
 // ============ Languages ============
 
 export type LanguageCode =
@@ -305,6 +321,8 @@ export interface UserPreferences {
   aiContext?: boolean;
   pageCache?: boolean;
   autoTerms?: boolean;
+  /** 前置／後置替換字典（預設空 — 不觸發任何文字修改） */
+  replacementRules?: ReplacementRule[];
   glossaryId?: string;
   /** The glossary auto-applied to every translation flow (null = none) */
   activeGlossaryId?: string | null;
@@ -939,6 +957,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   aiContext: false,
   pageCache: true,
   autoTerms: true,
+  replacementRules: [],
   activeGlossaryId: 'builtin-itsec',
   showPill: false,
   enablePdfTranslation: true,

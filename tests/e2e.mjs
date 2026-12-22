@@ -534,10 +534,13 @@ const run = async () => {
         await sectionStatus({ type: 'RETRY_PAGE_TRANSLATION' });
         await scopePage.waitForSelector('#nav-copy [data-it-translation-node]', { timeout: 8000 });
         const retried = await sectionStatus({ type: 'GET_PAGE_STATUS' });
+        // Navigation 送出 3 次＝引擎級批次重試（空譯文→內部重試一次，
+        // v1.8.7 新行為）2 次＋頁面級 retry 1 次；成功的段落不得被頁面級
+        // retry 重送（仍恰 1 次）——「只重翻失敗段落」的語義不變。
         check('Retry translates only the failed paragraph and retains the existing node',
           retried.translatedCount === 2 && retried.failed === 0 && !!(await scopePage.$('#retained-translation')) &&
           retryInputs.filter(text => text.includes('article text')).length === 1 &&
-          retryInputs.filter(text => text.includes('Navigation')).length === 2);
+          retryInputs.filter(text => text.includes('Navigation')).length === 3);
       } finally {
         await worker.evaluate(preferences => chrome.storage.local.set({ preferences }), previousPrefs);
       }
