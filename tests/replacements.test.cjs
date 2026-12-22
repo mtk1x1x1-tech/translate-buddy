@@ -7,6 +7,7 @@
  * 1. applyReplacementRules 純函數：階段過濾、捕獲群、非法 regex 計數不吞。
  * 2. translateWithFallback 批次行數不符 → 整批重試一次；重試仍不符保留空譯文。
  * 3. 前置規則改原文、original 還原 DOM 原文、後置規則改譯文。
+ * 4. 全空譯文（未拋錯）＝失敗 → 走備援引擎（NOCA 缺口修復）。
  * 違反＝紅燈，禁止放寬斷言。
  */
 
@@ -157,4 +158,37 @@ test('前置規則改原文、original 還原 DOM 原文、後置規則改譯文
   assert.equal(res.translations[0].translated, '译：it is dark here');
   assert.equal(res.translations[1].translated, '译：plain text');
   PREFS.replacementRules = [];
+});
+
+test('全空譯文（未拋錯）＝失敗→備援引擎接手', async () => {
+  // 實測缺口：Google 限流降級回「全空但沒拋錯」時，舊版當成成功直接回傳，
+  // 備援（bing、youdao）呼叫數為 0。全空偵測修復後必須走備援。
+  let googleCalls = 0;
+  global.fetch = async (url) => {
+    const u = String(url);
+    if (u.includes('mock.local')) {
+      googleCalls++;
+      // 200 但整批空譯文（限流降級），未拋錯。
+      return { ok: true, status: 200, json: async () => [[['', 'a', '', []], ['', 'b', '', []]], null, 'ja'] };
+    }
+    if (u.includes('bing.com/translator')) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => 'IG:"TESTIG" data-iid="translator.5099" params_AbusePreventionHelper = ["k","tk","3600"]',
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ translations: [{ text: '備援A\n備援B' }], detectedLanguage: { language: 'ja' } }],
+    };
+  };
+  const res = await translateWithFallback({
+    text: ['a', 'b'], sourceLang: 'ja', targetLang: 'zh-TW', engine: 'google',
+    batchByPage: true,
+  }, ['bing']);
+  assert.ok(googleCalls >= 1, 'Google 必須被嘗試過');
+  assert.equal(res.engine, 'bing', '全空＝失敗，必須走備援（修復前 bing 未被呼叫）');
+  assert.deepEqual(res.translations.map(t => t.translated), ['備援A', '備援B']);
 });

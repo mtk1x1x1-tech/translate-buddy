@@ -107,6 +107,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
   onOcrFallback?: () => void;
   onFirstTranslation?: (count: number, reviewing: boolean) => void;
   onTranslationLocation?: (location: string) => void;
+  onTranslationError?: (reason: string) => void;
   closes: Set<() => void>;
   view: MangaOverlayView;
 }, supplement?: { view: MangaOverlayView; closes: Set<() => void> }): Promise<number> | void {
@@ -331,6 +332,8 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       blocks: ImageText[]; translations: string[]; translationFailed?: boolean; wholeImage?: boolean;
       ocrFallback?: boolean;
       translationLocation?: string;
+      /** 整批失敗的真實原因（背景回傳），如實呈現，不吞掉。 */
+      translationError?: string;
       reviewing?: boolean;
     };
     let transcript: HTMLDetailsElement | undefined;
@@ -421,7 +424,8 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       }
       const translatedCount = translations.filter(text => text?.trim()).length;
       status.textContent = !blocks.length ? '沒有辨識出文字。請確認語言或縮小範圍重試。'
-        : translationFailed || !translatedCount ? '翻譯引擎沒有回傳譯文，以下是辨識到的原文。'
+        : translationFailed || !translatedCount
+          ? `翻譯引擎沒有回傳譯文，以下是辨識到的原文。${data.translationError ? `（${data.translationError}）` : ''}`
         : translatedCount < blocks.length ? '部分區域未取得可用譯文，已保留原文。' : '';
       if (ocrFallback) status.prepend('漫畫專用 OCR 暫時無法使用，本次改用原本的辨識引擎。 ');
       const list = element('ol');
@@ -549,6 +553,7 @@ function selectImageRegion(token: string, mode: ImageMode, imageUrl?: string, au
       if (!response?.ok) throw new Error(response?.error?.message || '圖片翻譯失敗');
       const data = response.data as ImageTranslation;
       if (data.translationLocation) automaticImage?.onTranslationLocation?.(data.translationLocation);
+      if (data.translationError) automaticImage?.onTranslationError?.(data.translationError);
       const result = firstCount && !data.translations.some(Boolean) ? draft ?? data : data;
       const labelCount = render(result, true);
       if (automaticImage) {
@@ -684,6 +689,7 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
     let firstTranslationAt: number | undefined;
     let ocrFallback = false;
     let translationLocation: string | undefined;
+    let translationError: string | undefined;
     status.textContent = '正在讀取圖片…';
     try {
       const data = record.bands ? undefined : readImagePixels(image);
@@ -715,6 +721,7 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
           onWholeImage: () => { record.full = true; },
           onOcrFallback: () => { ocrFallback = true; },
           onTranslationLocation: location => { translationLocation = location; },
+          onTranslationError: reason => { translationError = reason; },
           onFirstTranslation: (count, reviewing) => {
             firstTranslationAt = performance.now();
             status.textContent = reviewing ? `已顯示 ${count} 段本機初譯，正在用原本引擎重翻…`
@@ -729,7 +736,7 @@ function startAutomatic(token: string, mode: ImageMode, continuous: boolean): vo
         const seconds = (ms: number) => (ms / 1000).toFixed(1);
         status.textContent = count
           ? `已翻譯 ${translated} 張 · 本次 ${count} 段／${seconds(finishedAt - startedAt)} 秒`
-          : '這張圖未取得可用譯文，保留原文。';
+          : `這張圖未取得可用譯文，保留原文。${translationError ? `（${translationError}）` : ''}`;
         if (ocrFallback) status.textContent += '（已切回原 OCR）';
         if (translationLocation) status.textContent += `（${translationLocation}）`;
         status.title = capturedAt !== undefined && recognizedAt !== undefined

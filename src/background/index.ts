@@ -448,7 +448,7 @@ const messageHandlers: Record<string, MessageHandler> = {
       if (!translations && engine === 'local') return [];
       if (!translations) {
         usedCloud = true;
-        ({ translations } = await handleTranslateBatch({
+        const batch = await handleTranslateBatch({
           texts, sourceLang, targetLang: prefs.targetLanguage, skipEngines,
           // Spatial context (feature 1): reading order + coordinates + direction +
           // SFX marks, so the engine can use nearby lines without seeing the art.
@@ -458,12 +458,25 @@ const messageHandlers: Record<string, MessageHandler> = {
           resolveSystemPrompt(prefs),
           'Translate manga dialogue into natural, concise speech. Keep one output line per bubble, in order. The reference data lists each line in reading order with its page position (x%,y%), direction (豎/橫) and 音效 marks — use it for context (pronoun and speaker resolution); render 音效 lines as sound descriptions, not speaker dialogue. Do not invent extra dialogue or explanations.',
           tone === 'kdrama' ? KDRAMA_TONE_PROMPT : '',
-        ].filter(Boolean).join('\n')));
+        ].filter(Boolean).join('\n'));
+        ({ translations } = batch);
+        // 診斷（AGENTS §5 不吞例外）：記錄引擎實際回傳，釐清「整批空譯但沒丟例外」
+        // 的真因（引擎未被打到、回傳空、或-cleanMangaTranslation 洗掉）。
+        console.error('[IT] DIAG batch:', JSON.stringify({
+          engine: batch.engine, sourceLang, n: batch.translations.length,
+          nonEmpty: batch.translations.filter(t => t.trim()).length,
+          textsSample: texts.slice(0, 3), outSample: batch.translations.slice(0, 3),
+        }));
       }
       const results = blocks.map((block, i) => block.vertical
         ? cleanMangaTranslation(translations[i], block.text, prefs.targetLanguage)
         : translations[i]);
-      return applyMangaCorrections(corrections, payload.imageKey, blocks, results).translations;
+      const final = applyMangaCorrections(corrections, payload.imageKey, blocks, results).translations;
+      console.error('[IT] DIAG final:', JSON.stringify({
+        n: final.length, nonEmpty: final.filter(t => t.trim()).length,
+        cleaned: results.filter(t => t.trim()).length, sample: final.slice(0, 2),
+      }));
+      return final;
     };
 
     if (payload.correction !== undefined) {
@@ -504,12 +517,27 @@ const messageHandlers: Record<string, MessageHandler> = {
         data: { blocks, translations, wholeImage, reviewing },
       }, { frameId: 0, documentId: sender.documentId }).catch(() => {});
     };
+    // 不無聲吞例外（AGENTS §5）：自動漫畫流程走 firstPass，各次 translate 都包了
+    // .catch(() => [])，整批失敗時真正原因（例如 429 限流、回聲）會被吞掉，狀態列
+    // 只剩「未取得譯文」。此處記錄真實原因，於整批空譯時附到 translationError。
+    let engineError: string | undefined;
+    const swallow = (p: Promise<string[]>): Promise<string[]> => p.catch((error) => {
+      const detail = error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message) : String(error);
+      engineError = detail;
+      console.error('[IT] 圖片批次翻譯失敗：', detail);
+      return [];
+    });
+    // 整批空譯時，把記錄到的真實原因附到回報，讓內容腳本狀態列能說明理由。
+    const errorForEmpty = (translations: string[]): string | undefined =>
+      translations.length > 0 && translations.every(t => !t.trim()) ? engineError : undefined;
     let firstPass: { blocks: ImageText[]; translations: Promise<string[]> } | undefined;
     const onFirstPass = !preferOffline && !payload.prefetch && typeof payload.progressId === 'string' &&
       tabId !== undefined && simpleEngine(prefs.defaultEngine)
       ? (blocks: ImageText[], mode: ImageMode, wholeImage: boolean) => {
-        const translations = translate(blocks, mode, prefs.fallbackEngines.filter(engine => !simpleEngine(engine)))
-          .catch(() => []);
+        const translations = swallow(
+          translate(blocks, mode, prefs.fallbackEngines.filter(engine => !simpleEngine(engine))),
+        );
         firstPass = { blocks, translations };
         void translations.then(text => publishDraft(blocks, text, wholeImage));
       } : undefined;
@@ -519,9 +547,9 @@ const messageHandlers: Record<string, MessageHandler> = {
       : undefined;
     try {
       if (cloudReview && mode !== 'image' && blocks.length) {
-        const reviewed = translate(blocks, mode, undefined, 'cloud').catch(() => []);
+        const reviewed = swallow(translate(blocks, mode, undefined, 'cloud'));
         if (payload.prefetch) return { blocks, translations: await reviewed, wholeImage, ocrFallback };
-        const draft = await translate(blocks, mode, undefined, 'local').catch(() => []);
+        const draft = await swallow(translate(blocks, mode, undefined, 'local'));
         const hasDraft = draft.some(Boolean);
         if (hasDraft) publishDraft(blocks, draft, wholeImage, true);
         let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -533,7 +561,7 @@ const messageHandlers: Record<string, MessageHandler> = {
         const translationLocation = review.some(Boolean)
           ? review.every(Boolean) && review.length === blocks.length ? '雲端重翻' : '雲端＋本機初譯'
           : hasDraft ? '本機初譯' : undefined;
-        return { blocks, translations, wholeImage, ocrFallback, translationLocation };
+        return { blocks, translations, wholeImage, ocrFallback, translationLocation, translationError: errorForEmpty(translations) };
       }
       if (!firstPass || !blocks.length) {
         const translations = await translate(blocks, mode);
@@ -545,18 +573,23 @@ const messageHandlers: Record<string, MessageHandler> = {
       const sources = new Map(firstPass.blocks.map((block, index) => [JSON.stringify(block), index]));
       const sourceIndices = blocks.map(block => sources.get(JSON.stringify(block)));
       const added = blocks.filter((_, index) => sourceIndices[index] === undefined);
-      const [early, late] = await Promise.all([firstPass.translations, translate(added, mode).catch(() => [])]);
+      const [early, late] = await Promise.all([firstPass.translations, swallow(translate(added, mode))]);
       let next = 0;
       const translations = sourceIndices.map(index => index === undefined ? late[next++] ?? '' : early[index] ?? '');
       const missing = blocks.filter((_, index) => !translations[index]);
       if (missing.length) {
-        const retry = await translate(missing, mode).catch(() => []);
+        const retry = await swallow(translate(missing, mode));
         next = 0;
         translations.forEach((text, i) => { if (!text) translations[i] = retry[next++] ?? ''; });
       }
-      return { blocks, translations, wholeImage, ocrFallback, translationLocation: engineLabel() };
-    } catch {
-      return { blocks, translations: [], translationFailed: true, wholeImage, ocrFallback };
+      return { blocks, translations, wholeImage, ocrFallback, translationLocation: engineLabel(), translationError: errorForEmpty(translations) };
+    } catch (error) {
+      // 不吞錯誤（AGENTS §5）：記錄真實原因並交給內容腳本，讓狀態列能說明
+      // 整批失敗的真正理由（例如 429 限流），而不是只顯示「未取得譯文」。
+      const detail = error && typeof error === 'object' && 'message' in error
+        ? String((error as { message?: unknown }).message) : String(error);
+      console.error('[IT] 圖片翻譯失敗：', detail);
+      return { blocks, translations: [], translationFailed: true, translationError: detail, wholeImage, ocrFallback };
     }
   },
 
