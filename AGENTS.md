@@ -57,6 +57,12 @@ npm test            # 含 tokens / security / dom-consistency / e2e 等
   經使用者同意抄程式碼）：source≠target 且整批原樣回傳或整批亂碼
   ＝視為失敗、走備援；實作於 `src/shared/engines/resultValidation.ts`（純函數），
   驗證於 `tests/result-validation.test.cjs`。部分回聲（專有名詞、數字）不干預。
+- **行數 1:1＋替換字典紀律**（血統自 cotrans，概念移植、自我實作）：批次內任何
+  段落未對齊（空譯文）＝整批作廢重試一次，仍不符保留空譯文不無限迴圈；
+  `replacementRules`（pre＝改原文、post＝改譯文）於 `translateWithFallback`
+  套用，`original` 必须還原成 DOM 真原文（前置改寫過的文字不可拿去比對 DOM）。
+  實作於 `src/shared/replacements.ts`＋`engines/index.ts`，驗證於
+  `tests/replacements.test.cjs`。非法 regex 計數回報，不得無聲吞掉。
 
 動到影片管線另加 HANDOVER 列的 5 步（feature-flags、subtitle-srt、
 video-shortcut、e2e、test:youtube）。測不過就繼續修，不得把未經實測的版本交給使用者。
