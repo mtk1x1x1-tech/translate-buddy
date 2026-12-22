@@ -28,7 +28,7 @@ import { getApiKey, getPreferences } from '../storage';
 import { translationBatchSize } from '../engine-settings';
 import { TranslationLane } from '../translation-lane';
 import { applyGlossaryReplacements, stripPrivateUseExceptMarkers } from '../utils';
-import { countEchoedSegments } from './resultValidation';
+import { isUnchangedTranslationResponse, isLikelyCorruptedMojibakeResponse } from './resultValidation';
 
 /** Pull a human-readable line out of an API error body (OpenAI/Anthropic/Gemini shapes). */
 function extractServerMessage(data: Record<string, unknown>): string {
@@ -2078,16 +2078,24 @@ export async function translateWithFallback(
           translations.push({ ...t, index: translations.length });
         }
       }
-      // 回聲偵測（原則學自 FluentRead resultValidation）：整批原樣回傳＝這個
-      // 引擎沒有產生翻譯。保守處置＝當成失敗，讓備援引擎有機會真實翻譯。
+      // 回聲＋亂碼偵測（抄自 FluentRead resultValidation，經使用者同意移植）：
+      // 整批原樣回傳或整批亂碼＝這個引擎沒有產生可用翻譯→當成失敗、走備援。
       // 部分回聲（專有名詞、數字等）是正常的 Machine Translation 行為，不干預。
-      const echoed = countEchoedSegments(translations);
+      const echoed = translations.filter(
+        (t) => isUnchangedTranslationResponse(t.original, t.translated)
+      ).length;
+      const corrupted = translations.filter(
+        (t) => isLikelyCorruptedMojibakeResponse(t.original, t.translated)
+      ).length;
       const crossLanguage =
         request.sourceLang && request.targetLang && request.sourceLang !== request.targetLang;
-      if (crossLanguage && echoed > 0 && echoed === translations.length) {
+      if (crossLanguage && translations.length > 0
+        && (echoed === translations.length || corrupted === translations.length)) {
         throw createError(
           'ENGINE_UNAVAILABLE',
-          `${displayNameOf(prefs, engineId)} 原樣回傳 ${echoed} 段（未產生翻譯）`
+          echoed === translations.length
+            ? `${displayNameOf(prefs, engineId)} 原樣回傳 ${echoed} 段（未產生翻譯）`
+            : `${displayNameOf(prefs, engineId)} 回傳 ${corrupted} 段亂碼`
         );
       }
       return {
