@@ -1,6 +1,6 @@
 {
   "name": "translate-buddy",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "Free Chrome MV3 bilingual translation extension ??web pages, PDF, video subtitles, EPUB, manga & Naver Webtoon, with on-device OCR. No paywall.",
   "type": "module",
   "main": "dist/background.js",
@@ -17,6 +17,7 @@
     "verify:audit": "node verify-audit-fixes.cjs",
     "typecheck": "tsc --noEmit",
     "test:fast": "node tests/security.test.cjs && node --test tests/tokens.test.cjs && node tests/dom-consistency.mjs",
+    "hooks:install": "git config core.hooksPath .githooks",
     "test:youtube": "node tests/youtube-fixture-e2e.mjs",
     "test:page": "node tests/page-features.mjs",
     "test:speed": "node tests/google-client.mjs && node tests/translation-speed.mjs",
