@@ -2130,6 +2130,17 @@ export async function translateWithFallback(
             : `${displayNameOf(prefs, engineId)} 回傳 ${corrupted} 段亂碼`
         );
       }
+      // 全空偵測：引擎沒拋錯、但整批譯文全空（限流降級、回應解析失敗）＝這個引擎
+      // 沒有產生任何可用翻譯。與回聲／亂碼同層視為失敗、走備援；否則空結果會被當成
+      // 成功直接回傳，備援引擎（bing、youdao 等）永遠輪不到——正是 NOCA「全空＋無
+      // 錯誤」的缺口（實測：google 全空時 bing/youdao 呼叫數為 0）。
+      const allEmpty = translations.length > 0 && translations.every(t => !t.translated.trim());
+      if (crossLanguage && allEmpty) {
+        throw createError(
+          'ENGINE_UNAVAILABLE',
+          `${displayNameOf(prefs, engineId)} 回傳 ${translations.length} 段空譯文（未產生可用翻譯）`
+        );
+      }
       return {
         translations,
         engine: engineId,
