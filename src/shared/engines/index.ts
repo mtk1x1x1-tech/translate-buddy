@@ -1,6 +1,13 @@
 /**
- * Translation Engine Implementations
- * Supports: Google, DeepL, OpenAI, Anthropic, Gemini, Bing, Youdao, Caiyun, VolcEngine, Custom
+ * 契約：翻譯引擎實作（Engines）。
+ *
+ * 職責：各 EngineId 的請求構造、fetch、回應解析、錯誤映射，
+ *   以及備援編排（translateWithFallback）。
+ * 邊界：只依賴 ../types、../storage、../engine-settings、../translation-lane、
+ *   ../utils 與同目錄 resultValidation；不得 import 背景／內容腳本
+ *   （由 tests/engines-architecture.test.cjs 強制）。
+ * Supports: Google, DeepL, OpenAI, Anthropic, Gemini, Bing, Youdao, Caiyun,
+ *   VolcEngine, Custom (OpenAI-compatible), Tencent Hy.
  */
 
 import type {
@@ -21,6 +28,7 @@ import { getApiKey, getPreferences } from '../storage';
 import { translationBatchSize } from '../engine-settings';
 import { TranslationLane } from '../translation-lane';
 import { applyGlossaryReplacements, stripPrivateUseExceptMarkers } from '../utils';
+import { countEchoedSegments } from './resultValidation';
 
 /** Pull a human-readable line out of an API error body (OpenAI/Anthropic/Gemini shapes). */
 function extractServerMessage(data: Record<string, unknown>): string {
@@ -2069,6 +2077,18 @@ export async function translateWithFallback(
         for (const t of alignTranslations(batchTexts, r.translations)) {
           translations.push({ ...t, index: translations.length });
         }
+      }
+      // 回聲偵測（原則學自 FluentRead resultValidation）：整批原樣回傳＝這個
+      // 引擎沒有產生翻譯。保守處置＝當成失敗，讓備援引擎有機會真實翻譯。
+      // 部分回聲（專有名詞、數字等）是正常的 Machine Translation 行為，不干預。
+      const echoed = countEchoedSegments(translations);
+      const crossLanguage =
+        request.sourceLang && request.targetLang && request.sourceLang !== request.targetLang;
+      if (crossLanguage && echoed > 0 && echoed === translations.length) {
+        throw createError(
+          'ENGINE_UNAVAILABLE',
+          `${displayNameOf(prefs, engineId)} 原樣回傳 ${echoed} 段（未產生翻譯）`
+        );
       }
       return {
         translations,

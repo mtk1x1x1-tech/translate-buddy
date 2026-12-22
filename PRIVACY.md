@@ -1,6 +1,6 @@
 # 隱私說明（PRIVACY.md）
 
-最後更新：2026-12-22 ・版本 `1.8.4`
+最後更新：2026-12-22 ・版本 `1.8.5`
 
 ## 一句話結論
 
@@ -13,11 +13,11 @@
 
 | 引擎 | 送到的位置 | 需要 API key？ | 送出內容 |
 |---|---|---|---|
-| Google Translate（預設） | `translate.googleapis.com` 等 `translate_a/single` 端點 | 否 | 待翻文字＋語言碼 |
+| Google Translate（預設） | `translate.googleapis.com`、`clients5.google.com`、`translate.google.com`（均為 `translate_a/single`） | 否 | 待翻文字＋語言碼 |
 | Microsoft/Bing | `www.bing.com/ttranslatev3` 或 `api.cognitive.microsofttranslator.com` | 否（free tier） | 待翻文字＋語言碼 |
 | DeepL | `api.deepl.com` / `api-free.deepl.com` | 是（你自填） | 待翻文字＋語言碼＋詞彙表（若啟用） |
-| OpenAI / Anthropic / Gemini | 各家 API（可自填 localhost 端點） | 是（你自填） | 待翻文字＋（可選）提示詞 |
-| 有道 / 騰訊 / 彩雲 / 火山 | 各家公開 API | 依引擎 | 待翻文字 |
+| OpenAI / Anthropic / Gemini | `api.openai.com`、`api.anthropic.com`、`generativelanguage.googleapis.com`（可自填 localhost 端點） | 是（你自填） | 待翻文字＋（可選）提示詞 |
+| 有道 / 騰訊 / 彩雲 / 火山 | `openapi.youdao.com`、`translate.hunyuan.tencent.com`、`api.interpreter.caiyunai.com`、`translate.volcengineapi.com` | 依引擎 | 待翻文字 |
 | 自架 OpenAI 相容端點 | 你填的 `endpoint`（例如 `http://localhost:1234`） | 視情況 | 待翻文字 |
 
 - **內容腳本不直寫任何 storage**；所有讀寫經背景（見 AGENTS.md §2.2）。
