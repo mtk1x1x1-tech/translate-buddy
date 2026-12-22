@@ -1,0 +1,19 @@
+{
+  "appName": {
+    "message": "Translation Helper",
+    "description": "Extension name"
+  },
+  "appDesc": {
+    "message": "Bilingual webpage translation with PDF, video subtitles, and EPUB support",
+    "description": "Extension description"
+  },
+  "translating": {
+    "message": "Translating..."
+  },
+  "translatePage": {
+    "message": "Translate this page"
+  },
+  "restoreOriginal": {
+    "message": "Restore original"
+  }
+}

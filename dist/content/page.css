@@ -1,0 +1,173 @@
+/*
+ * Page translation styles — loaded via manifest (NOT subject to page CSP).
+ * JS-injected <style> would be silently blocked on strict-CSP sites
+ * (GitHub etc.), making the pill invisible and translations unstyled.
+ */
+
+/* ===== Translation nodes ===== */
+.it-translation-inline {
+  display: inline;
+  color: var(--it-translation-color, #6b7280) !important;
+  font-style: normal !important;
+  margin-left: 0.35em;
+  opacity: 0.85;
+  border-left: 2px solid rgba(107, 114, 128, 0.3);
+  padding-left: 0.35em;
+}
+.it-translation-inline.it-loading::after {
+  content: "⋯";
+  animation: it-pulse 1.2s ease-in-out infinite;
+  display: inline-block;
+  width: 1.2em;
+  text-align: center;
+}
+.it-translation-block {
+  display: block;
+  color: var(--it-translation-color, #6b7280) !important;
+  margin-top: 0.25em;
+  font-size: 0.95em;
+  line-height: inherit;
+  border-left: 3px solid rgba(107, 114, 128, 0.35);
+  padding-left: 0.6em;
+}
+.it-translation-block.it-loading::after {
+  content: "⋯";
+  animation: it-pulse 1.2s ease-in-out infinite;
+}
+.it-translation-error {
+  color: #ef4444 !important;
+  font-size: 0.85em;
+}
+.it-original-hidden .it-translation-inline {
+  display: none;
+}
+[data-it-translated] {
+  position: relative;
+}
+@keyframes it-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
+/* ===== Selection popup ===== */
+.it-selection-popup {
+  position: fixed;
+  z-index: 2147483647;
+  max-width: 420px;
+  background: #1f2937;
+  color: #f9fafb;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  animation: it-fade-in 0.15s ease-out;
+}
+.it-selection-popup .it-popup-original {
+  opacity: 0.6;
+  font-size: 12px;
+  margin-bottom: 6px;
+  max-height: 60px;
+  overflow: hidden;
+}
+.it-selection-popup .it-popup-close {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  cursor: pointer;
+  opacity: 0.5;
+  font-size: 16px;
+  background: none;
+  border: none;
+  color: inherit;
+}
+.it-selection-popup .it-popup-close:hover { opacity: 1; }
+.it-selection-popup .it-popup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.it-selection-popup .it-popup-action,
+.it-selection-popup .it-popup-compare {
+  font: inherit;
+  font-size: 12px;
+  color: #f9fafb;
+  background: #374151;
+  border: 1px solid #4b5563;
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+  line-height: 1.6;
+}
+.it-selection-popup .it-popup-action:hover:not(:disabled),
+.it-selection-popup .it-popup-compare:hover:not(:disabled) { background: #4b5563; }
+.it-selection-popup .it-popup-action:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.it-selection-popup .it-popup-compare {
+  display: block;
+  margin-top: 8px;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.it-selection-popup .it-popup-compare[hidden] { display: none; }
+.it-selection-popup .it-popup-engine {
+  margin-top: 8px;
+  font-size: 11px;
+  opacity: 0.5;
+}
+@keyframes it-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ===== Floating pill (頁面即介面) ===== */
+#it-pill {
+  position: fixed !important;
+  right: 18px !important;
+  bottom: 26px !important;
+  z-index: 2147483646;
+  width: 42px !important;
+  height: 42px !important;
+  border-radius: 50% !important;
+  border: none !important;
+  cursor: pointer;
+  background: #6b7280;
+  color: #fff !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  font-family: system-ui, -apple-system, sans-serif;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  opacity: 0.5;
+  transition: opacity 0.15s, background 0.2s, transform 0.15s;
+  padding: 0 !important;
+  line-height: 42px !important;
+  text-align: center;
+}
+#it-pill:hover { opacity: 1; transform: scale(1.06); }
+#it-pill.it-loading { background: #d97706; opacity: 1; animation: it-pill-pulse 1s infinite; }
+#it-pill.it-done { background: #059669; opacity: 0.9; }
+#it-pill.it-error { background: #dc2626; opacity: 1; }
+#it-pill-toast {
+  position: fixed !important;
+  right: 18px !important;
+  bottom: 76px !important;
+  z-index: 2147483646;
+  background: #111827;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font: 12px/1.5 system-ui, -apple-system, sans-serif;
+  max-width: 320px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+@keyframes it-pill-pulse { 50% { transform: scale(1.12); } }
+
+/* ===== Dark mode translation color ===== */
+@media (prefers-color-scheme: dark) {
+  :root { --it-translation-color: #9ca3af; }
+}

@@ -1,0 +1,19 @@
+{
+  "appName": {
+    "message": "翻譯小助手",
+    "description": "Extension name"
+  },
+  "appDesc": {
+    "message": "雙語網頁翻譯，支援 PDF、影片字幕、電子書",
+    "description": "Extension description"
+  },
+  "translating": {
+    "message": "翻譯中…"
+  },
+  "translatePage": {
+    "message": "翻譯此頁面"
+  },
+  "restoreOriginal": {
+    "message": "恢復原文"
+  }
+}

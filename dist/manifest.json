@@ -1,0 +1,155 @@
+{
+  "name": "翻譯小助手",
+  "short_name": "翻譯小助手",
+  "version": "1.8.8",
+  "manifest_version": 3,
+  "description": "翻譯小助手 — Bilingual webpage translation with PDF, video subtitles, EPUB and custom glossaries.",
+  "default_locale": "zh_CN",
+  "icons": {
+    "16": "assets/icons/icon16.png",
+    "32": "assets/icons/icon32.png",
+    "48": "assets/icons/icon48.png",
+    "128": "assets/icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "sidepanel/index.html",
+    "default_title": "翻譯小助手",
+    "default_icon": {
+      "16": "assets/icons/icon16.png",
+      "32": "assets/icons/icon32.png",
+      "48": "assets/icons/icon48.png",
+      "128": "assets/icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/page.js"
+      ],
+      "css": [
+        "content/page.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true,
+      "match_about_blank": true
+    },
+    {
+      "matches": [
+        "*://*/*.pdf"
+      ],
+      "js": [
+        "content/pdf.js"
+      ],
+      "css": [
+        "content/pdf.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/video.js"
+      ],
+      "css": [
+        "content/video.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "*://*/*.epub",
+        "*://*/*.epub*"
+      ],
+      "js": [
+        "content/epub.js"
+      ],
+      "css": [
+        "content/epub.css"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/input.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "options_page": "options/index.html",
+  "commands": {
+    "toggleTranslation": {
+      "suggested_key": {
+        "default": "Alt+Q"
+      },
+      "description": "Toggle page translation"
+    },
+    "openSidePanel": {
+      "suggested_key": {
+        "default": "Alt+P"
+      },
+      "description": "Open side panel"
+    },
+    "openOptions": {
+      "suggested_key": {
+        "default": "Alt+O"
+      },
+      "description": "Open settings"
+    },
+    "translateManga": {
+      "suggested_key": {
+        "default": "Alt+M"
+      },
+      "description": "Translate manga on this page"
+    }
+  },
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "sidePanel",
+    "contextMenus",
+    "downloads",
+    "offscreen"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "assets/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; worker-src 'self';"
+  }
+}
