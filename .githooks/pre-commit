@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+# Fast gates before every commit (seconds, not the full suite):
+# tokens / security / DOM-consistency. Red here = fix before committing.
+# Install once with: npm run hooks:install
+set -eu
+npm run test:fast

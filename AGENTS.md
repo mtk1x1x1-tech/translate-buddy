@@ -32,6 +32,8 @@
 ## 5. 根因紀律
 
 - 修問題先找根因，寫進 HANDOVER（症狀→根因→修法）。
+- 錯誤**不得吞掉**：空 `catch {}` 至少要有註解說明「為什麼可以忽略」，
+  否則要記錄或向上回報（學 FluentRead：禁止無聲吞例外）。
 - 必須覆蓋：首次翻譯、恢復原文、重複觸發、動態 DOM、頁面卸載、失敗重試。
 - 測試期望值落後於新功能時，先確認是「功能預期」再更新期望——
   **禁止用放寬斷言來讓測試變綠**。
@@ -43,6 +45,12 @@ npm run typecheck
 npm run build
 npm test            # 含 tokens / security / dom-consistency / e2e 等
 ```
+
+- **提交前快速門禁**：`.githooks/pre-commit` 跑 `npm run test:fast`
+  （security＋tokens＋dom-consistency，秒級）。 clone 後先跑一次
+  `npm run hooks:install` 啟用；紅燈＝先修再 commit。
+- 新增任何外部端點（fetch 位址）必須同步更新 `PRIVACY.md` 的端點表，
+  否則視為交付未完成。
 
 動到影片管線另加 HANDOVER 列的 5 步（feature-flags、subtitle-srt、
 video-shortcut、e2e、test:youtube）。測不過就繼續修，不得把未經實測的版本交給使用者。
