@@ -2,6 +2,16 @@
 
 Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 
+## v1.9.0 更新說明
+
+引擎清單精簡＋內建 NVIDIA：
+
+1. **引擎清單精簡**：內建引擎剩 Google、Gemini、Bing、有道翻譯、騰訊 Hy 翻譯、NVIDIA 六種；DeepL、OpenAI GPT、Claude、彩雲小譯、火山引擎已移除（程式碼、API Key 驗證與專屬測試一併清除）。指向已移除引擎的舊設定會自動回落安全值，既有安裝不會壞。
+2. **NVIDIA 內建引擎**：OpenAI 相容端點（integrate.api.nvidia.com），自行填入 build.nvidia.com 免費 Key 即可。模型可選 `riva-translate-1.6b`（預設，Riva 專用翻譯，支援任意語對）、`riva-translate-4b-instruct-v2`（Riva 專用翻譯，僅 en↔X）與 `openai/gpt-oss-20b`（OpenAI 通用推理模型；其 free endpoint 已被 NVIDIA 標記 deprecated，可用性依官方現況）。
+3. **漫畫／Webtoon 強制模型**：非英語源語對（ja→zh、ko→zh，含自動偵測）若選中 en↔X-only 的 riva-translate-4b-instruct-v2，自動強制改用 riva-translate-1.6b；gpt-oss-20b 與 1.6b 照使用者選擇。
+4. **自訂引擎機制保留**：內建「自定義 API」模板移出清單，但「新增翻譯引擎」功能保留——仍可加入自己的 OpenAI 相容或 Gemini 協議引擎。
+5. **測試門禁**：engines-architecture 新增引擎清單釘選測試（防止誤加回已移除引擎）；DeepL 專屬測試隨引擎移除。
+
 ## v1.8.3 更新說明
 
 工程紀律版：參考 FluentRead 把「寫在文檔裡的規範」升級成「測試強制的規範」。
