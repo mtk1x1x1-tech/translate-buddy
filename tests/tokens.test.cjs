@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 色票紀律（AGENTS.md §3，學 FluentRead 的 agentRuleEnforcement）：
+ * 色票紀律（CONTRIBUTING.md §3）：
  * src 下所有 .ts 不得散落 6 位以上裸 hex，一律引用 shared/tokens.ts。
  * 唯一例外＝偏好資料與功能常數：types / options / detector(canvas 遮罩)。
  * 違反＝紅燈，禁止放寬斷言。

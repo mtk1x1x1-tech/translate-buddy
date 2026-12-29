@@ -3,7 +3,7 @@
  * Keyed by image source URL, then by the exact source text + direction, so a
  * corrected bubble keeps its translation when the reader reloads the same
  * image. Storage lives in chrome.storage.local and is only read/written by the
- * background (content scripts never write preference storage — AGENTS.md §2.2).
+ * background (content scripts never write preference storage — CONTRIBUTING.md §2.2).
  */
 export interface MangaCorrectionEntry {
   text: string;

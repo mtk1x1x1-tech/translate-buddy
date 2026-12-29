@@ -6,7 +6,7 @@
  *   替換規則。純函數、無 IO、無 chrome 依賴。
  * 邊界：只依賴 ./types 的 ReplacementRule 型別。
  *
- * 紀律：非法 regex 不得無聲吞掉——計數回傳給呼叫端記錄（AGENTS §5）。
+ * 紀律：非法 regex 不得無聲吞掉——計數回傳給呼叫端記錄（CONTRIBUTING.md §5）。
  */
 
 import type { ReplacementRule } from './types';

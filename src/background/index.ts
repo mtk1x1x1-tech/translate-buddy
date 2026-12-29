@@ -460,7 +460,7 @@ const messageHandlers: Record<string, MessageHandler> = {
           tone === 'kdrama' ? KDRAMA_TONE_PROMPT : '',
         ].filter(Boolean).join('\n'));
         ({ translations } = batch);
-        // 診斷（AGENTS §5 不吞例外）：記錄引擎實際回傳，釐清「整批空譯但沒丟例外」
+        // 診斷（CONTRIBUTING.md §5 不吞例外）：記錄引擎實際回傳，釐清「整批空譯但沒丟例外」
         // 的真因（引擎未被打到、回傳空、或-cleanMangaTranslation 洗掉）。
         console.error('[IT] DIAG batch:', JSON.stringify({
           engine: batch.engine, sourceLang, n: batch.translations.length,
@@ -517,7 +517,7 @@ const messageHandlers: Record<string, MessageHandler> = {
         data: { blocks, translations, wholeImage, reviewing },
       }, { frameId: 0, documentId: sender.documentId }).catch(() => {});
     };
-    // 不無聲吞例外（AGENTS §5）：自動漫畫流程走 firstPass，各次 translate 都包了
+    // 不無聲吞例外（CONTRIBUTING.md §5）：自動漫畫流程走 firstPass，各次 translate 都包了
     // .catch(() => [])，整批失敗時真正原因（例如 429 限流、回聲）會被吞掉，狀態列
     // 只剩「未取得譯文」。此處記錄真實原因，於整批空譯時附到 translationError。
     let engineError: string | undefined;
@@ -584,7 +584,7 @@ const messageHandlers: Record<string, MessageHandler> = {
       }
       return { blocks, translations, wholeImage, ocrFallback, translationLocation: engineLabel(), translationError: errorForEmpty(translations) };
     } catch (error) {
-      // 不吞錯誤（AGENTS §5）：記錄真實原因並交給內容腳本，讓狀態列能說明
+      // 不吞錯誤（CONTRIBUTING.md §5）：記錄真實原因並交給內容腳本，讓狀態列能說明
       // 整批失敗的真正理由（例如 429 限流），而不是只顯示「未取得譯文」。
       const detail = error && typeof error === 'object' && 'message' in error
         ? String((error as { message?: unknown }).message) : String(error);

@@ -20,7 +20,7 @@
 | 有道 / 騰訊 / 彩雲 / 火山 | `openapi.youdao.com`、`translate.hunyuan.tencent.com`、`api.interpreter.caiyunai.com`、`translate.volcengineapi.com` | 依引擎 | 待翻文字 |
 | 自架 OpenAI 相容端點 | 你填的 `endpoint`（例如 `http://localhost:1234`） | 視情況 | 待翻文字 |
 
-- **內容腳本不直寫任何 storage**；所有讀寫經背景（見 AGENTS.md §2.2）。
+- **內容腳本不直寫任何 storage**；所有讀寫經背景（見 CONTRIBUTING.md §2.2）。
 - PDF 與圖片 OCR（tesseract.js / onnxruntime-web / charspot）是**裝置端運算**，
   模型檔從 huggingface.co 下載一次，之後 OCR 本身不上網。
 - 沒有 analytics、沒有 sendBeacon、沒有 error-reporting 服務、沒有廣告腳本。
@@ -55,6 +55,6 @@
 2. 不加遙測：新增任何「上送使用者環境資訊」的功能都要先改本文件。
 3. 金鑰不落地別處：API key 只存 local storage，只送往對應引擎官方端點或你自填端點。
 
-> 本文件是「可驗證承諾」：`tests/security.test.cjs` 與 `verify-audit-fixes.cjs`
-> 會檢查已知敏感面（無 eval 遠端載入、無額外遙測端點等）。新增外部端點時，
-> 必須同步更新本表，否則交付門禁視為未完成。
+> 本文件是「可驗證承諾」：`tests/security.test.cjs` 與
+> `tests/engines-architecture.test.cjs` 會檢查已知敏感面（無 eval 遠端載入、
+> 無額外遙測端點等）。新增外部端點時，必須同步更新本表，否則交付門禁視為未完成。

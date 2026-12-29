@@ -1,12 +1,12 @@
 'use strict';
 
 /**
- * 引擎邊界紀律（原則學自 FluentRead 的 tests/architecture/providerBoundaries.test.ts）。
+ * 引擎邊界紀律：
  * 1. createEngine 的 switch 必須覆蓋所有 EngineId 字面量（＋ `user-${string}` 模板）。
  * 2. switch 建構的類別必須在本檔案內定義（引擎檔自足，不外面偷藏實作）。
  * 3. engines/index.ts 不得 import 背景／內容／選項頁程式（層界）。
  * 4. 引擎檔所有 fetch 外部主機必須列於 PRIVACY.md 端點表
- *    （把 AGENTS.md §6 的「端點同步」規則變成可執行門禁）。
+ *    （把 CONTRIBUTING.md §6 的「端點同步」規則變成可執行門禁）。
  * 違反＝紅燈，禁止放寬斷言。
  */
 

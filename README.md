@@ -8,7 +8,7 @@ Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 
 1. **UI 色票集中管理**：新增 `src/shared/tokens.ts` 作為介面顏色的唯一來源，內容腳本（網頁／PDF／影片／EPUB／漫畫／輸入框）散落的裸色碼全部改為引用語義色票。使用者可調的偏好預設值屬於資料，仍留在型別定義。
 2. **色票門禁測試**：新增 `tests/tokens.test.cjs`，掃描 `src/` 下所有 TypeScript 檔，發現未經色票的裸色碼即測試失敗（白名單：tokens 本身、型別預設值、設定頁、OCR 遮罩）。
-3. **`AGENTS.md` 開發原則**：六條可執行紀律——範圍、架構一致性、色票、卸載清理、根因修復、驗證門禁；違反任何一條＝測試不過＝不能交付。
+3. **開發原則文件（`CONTRIBUTING.md`）**：六條可執行紀律——範圍、架構一致性、色票、卸載清理、根因修復、驗證門禁；違反任何一條＝測試不過＝不能交付。
 4. **測試鏈強化**：`npm test` 現在包含 TypeScript 檢查與色票門禁；修復漫畫測試 3 個因新功能（Webtoon 直向長條、語氣設定、預設字型）造成的過期期望，10/10 全綠。
 5. **清理**：暫存探針腳本移出版控目錄。
 
@@ -96,7 +96,7 @@ npm run typecheck    # TypeScript 檢查
 npm test             # 全部測試（建置 + 檢查 + 色票門禁 + e2e）
 ```
 
-開發前請讀 [AGENTS.md](AGENTS.md)：所有網頁翻譯走 `pagePayload`、內容腳本不寫偏好 storage、UI 顏色一律引用 `src/shared/tokens.ts`、DOM/class 帶 `it-` 前綴並確實清理、全綠才交付。
+開發前請讀 [CONTRIBUTING.md](CONTRIBUTING.md)：所有網頁翻譯走 `pagePayload`、內容腳本不寫偏好 storage、UI 顏色一律引用 `src/shared/tokens.ts`、DOM/class 帶 `it-` 前綴並確實清理、全綠才交付。
 
 ## 安裝測試
 
