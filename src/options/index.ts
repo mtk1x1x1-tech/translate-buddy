@@ -137,21 +137,74 @@ function buildEngineSelects(): void {
   video.value = prefs.videoEngine ?? (prefs.videoUseOpenAI ? 'openai' : 'local');
   if (!video.value) video.value = 'local';
 
-  // Fallback checkboxes
+  // 備援引擎清單：勾選＝備援、列順序＝備援優先權（最上面先嘗試）。
+  // 已勾選的列可用 ↑↓ 調整順序；savePreferences 依 DOM 順序收集 fallbackEngines。
   const fallbackDiv = $('fallback-engines');
   fallbackDiv.replaceChildren();
   engineSelect.value = prefs.defaultEngine;
-  for (const engine of availableEngines(prefs)) {
+  const engines = availableEngines(prefs);
+  const fbOrder = (prefs.fallbackEngines ?? []).filter(id => engines.some(e => e.id === id));
+  const checkedEngines = engines
+    .filter(e => fbOrder.includes(e.id))
+    .sort((a, b) => fbOrder.indexOf(a.id) - fbOrder.indexOf(b.id));
+  for (const engine of [...checkedEngines, ...engines.filter(e => !fbOrder.includes(e.id))]) {
+    const isChecked = fbOrder.includes(engine.id);
+    const row = document.createElement('div');
+    row.className = 'fallback-row';
+    if (isChecked) {
+      const up = document.createElement('button');
+      up.type = 'button';
+      up.className = 'btn btn-secondary fallback-move-up';
+      up.textContent = '↑';
+      up.title = '上移（備援優先權較高）';
+      up.onclick = () => {
+        const prev = row.previousElementSibling;
+        if (prev?.querySelector('input:checked')) {
+          fallbackDiv.insertBefore(row, prev);
+          syncFallbackMoves();
+          void savePreferences();
+        }
+      };
+      const down = document.createElement('button');
+      down.type = 'button';
+      down.className = 'btn btn-secondary fallback-move-down';
+      down.textContent = '↓';
+      down.title = '下移（備援優先權較低）';
+      down.onclick = () => {
+        const next = row.nextElementSibling;
+        if (next?.querySelector('input:checked')) {
+          fallbackDiv.insertBefore(next, row);
+          syncFallbackMoves();
+          void savePreferences();
+        }
+      };
+      row.append(up, down);
+    }
     const label = document.createElement('label');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     checkbox.value = engine.id;
-    checkbox.checked = prefs.fallbackEngines.includes(engine.id);
+    checkbox.checked = isChecked;
     checkbox.addEventListener('change', savePreferences);
     label.appendChild(checkbox);
     label.appendChild(document.createTextNode(engine.displayName));
-    fallbackDiv.appendChild(label);
+    row.appendChild(label);
+    fallbackDiv.appendChild(row);
   }
+  /** 重排後同步 ↑↓ 按鈕的可用狀態（首列 ↑ 停用、最末備援列 ↓ 停用）。 */
+  function syncFallbackMoves(): void {
+    const rows = Array.from(fallbackDiv.children) as HTMLElement[];
+    const checkedRows = rows.filter(r => r.querySelector('input:checked'));
+    for (const r of rows) {
+      const up = r.querySelector('.fallback-move-up') as HTMLButtonElement | null;
+      const down = r.querySelector('.fallback-move-down') as HTMLButtonElement | null;
+      if (!up || !down) continue;
+      const idx = checkedRows.indexOf(r);
+      up.disabled = idx <= 0;
+      down.disabled = idx < 0 || idx >= checkedRows.length - 1;
+    }
+  }
+  syncFallbackMoves();
 }
 
 function buildEngineKeyList(): void {

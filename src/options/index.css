@@ -367,6 +367,20 @@ textarea { resize: vertical; }
   gap: 8px;
   font-size: 13px;
 }
+.fallback-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fallback-row label {
+  flex: 1;
+}
+.fallback-move-up,
+.fallback-move-down {
+  min-width: 30px;
+  padding: 2px 6px;
+  line-height: 1.2;
+}
 
 /* ============ Glossary Table ============ */
 
