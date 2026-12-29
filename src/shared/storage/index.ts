@@ -194,7 +194,32 @@ export async function updateUser(updates: Partial<User>): Promise<User | null> {
 
 // Preferences
 export async function getPreferences(): Promise<UserPreferences> {
-  return get(STORAGE_KEYS.PREFERENCES, DEFAULT_PREFERENCES);
+  const stored = await get(STORAGE_KEYS.PREFERENCES, DEFAULT_PREFERENCES);
+  return sanitizePreferences(stored);
+}
+
+/**
+ * 舊設定收斂（2026-12 引擎精簡：移除 DeepL/OpenAI/Anthropic/彩雲/火山、新增
+ * NVIDIA、內建 Custom 模板移出清單）。舊的 defaultEngine/fallbackEngines/
+ * videoEngine 可能指向已不存在的引擎——設定頁 select 找不到項目會存成空值、
+ * 弄壞後續翻譯；舊 user-* profile 的 openai/anthropic 協定併映射為
+ * OpenAI 相容（custom）。讀取出口一律回落安全值；不改寫 storage 內的原值。
+ */
+function sanitizePreferences(prefs: UserPreferences): UserPreferences {
+  const available = new Set(availableEngines(prefs).map(engine => engine.id));
+  let next = prefs;
+  if (!available.has(prefs.defaultEngine)) next = { ...next, defaultEngine: 'google' };
+  const fallback = (next.fallbackEngines ?? []).filter(id => available.has(id));
+  if (fallback.length !== (next.fallbackEngines?.length ?? 0)) next = { ...next, fallbackEngines: fallback };
+  if (next.videoEngine && next.videoEngine !== 'local' && !available.has(next.videoEngine)) {
+    next = { ...next, videoEngine: 'local' };
+  }
+  const profiles = next.customEngines;
+  if (profiles?.some(p => p.protocol !== 'gemini' && p.protocol !== 'custom')) {
+    next = { ...next, customEngines: profiles.map(p =>
+      p.protocol === 'gemini' || p.protocol === 'custom' ? p : { ...p, protocol: 'custom' }) };
+  }
+  return next;
 }
 
 export async function setPreferences(prefs: UserPreferences): Promise<void> {
@@ -364,7 +389,8 @@ export async function removeApiKey(engine: EngineId): Promise<void> {
 }
 
 export async function getAllApiKeys(): Promise<Record<EngineId, string | null>> {
-  const engines: EngineId[] = ['deepl', 'openai', 'anthropic', 'gemini', 'volcengine', 'custom'];
+  // 需要金鑰的引擎（2026-12 清單；一併補齊先前遺漏的 youdao）
+  const engines: EngineId[] = ['gemini', 'youdao', 'nvidia', 'custom'];
   const result: Record<EngineId, string | null> = {} as Record<EngineId, string | null>;
   for (const engine of engines) {
     result[engine] = await getApiKey(engine);
@@ -452,3 +478,4 @@ export async function initStorage(): Promise<void> {
 
 // Import default preferences
 import { DEFAULT_PREFERENCES } from '../types';
+import { availableEngines } from '../engine-settings';

@@ -509,12 +509,6 @@ export function isValidUrl(url: string): boolean {
 export function isValidApiKey(key: string, engine: string): boolean {
   if (!key || key.length < 8) return false;
   switch (engine) {
-    case 'deepl':
-      return /^[a-f0-9-]{32}(:fx)?$/.test(key);
-    case 'openai':
-      return key.startsWith('sk-');
-    case 'anthropic':
-      return key.startsWith('sk-ant-');
     case 'gemini':
       return key.startsWith('AIza');
     default:

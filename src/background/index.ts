@@ -11,7 +11,7 @@ import type {
   GlossaryEntry,
   UserPreferences,
 } from '../shared/types';
-import { DEFAULT_PREFERENCES, resolveSystemPrompt, AI_EXPERTS, ENGINE_CONFIGS } from '../shared/types';
+import { DEFAULT_PREFERENCES, resolveSystemPrompt, AI_EXPERTS, ENGINE_CONFIGS, NVIDIA_ANY_TO_ANY_MODEL } from '../shared/types';
 import { applyGlossaryReplacements } from '../shared/utils';
 import { pagePayload, readSiteSettings } from '../shared/page-settings';
 import { initStorage, getPreferences, updatePreferences, addHistoryEntry, incrementEngineUsage, incrementEngineError, getUser, getGlossaries } from '../shared/storage';
@@ -711,7 +711,7 @@ async function handleTranslateText(
 // ============ LLM Engine Resolution (韓劇語氣) ============
 
 /** Engines that honour system prompts — the only ones that can apply a tone. */
-const LLM_PROTOCOLS: readonly string[] = ['openai', 'anthropic', 'gemini', 'custom'];
+const LLM_PROTOCOLS: readonly string[] = ['gemini', 'custom', 'nvidia'];
 
 function isLlmEngine(id: EngineId | undefined): boolean {
   return !!id && (LLM_PROTOCOLS.includes(id) || id.startsWith('user-'));
@@ -766,10 +766,11 @@ async function handleTranslateBatch(
     .map(source => ({ source, target: source, caseSensitive: true, matchWholeWord: true })) : [];
   const glossary = keep.length ? [...(saved ?? []), ...keep] : saved;
 
+  const sourceLang = payload.sourceLang ?? prefs.sourceLanguage;
   const request: TranslationRequest = {
     text: payload.texts,
     priority: payload.priority === 3 || payload.priority === 2 ? payload.priority : 1,
-    sourceLang: payload.sourceLang ?? prefs.sourceLanguage,
+    sourceLang,
     targetLang: payload.targetLang ?? prefs.targetLanguage,
     engine,
     // User-owned engine config from prefs (endpoint override etc.) — never
@@ -779,6 +780,10 @@ async function handleTranslateBatch(
     context: typeof payload.context === 'string' ? payload.context.slice(0, 900) : undefined,
     systemPrompt: mangaPrompt,
     batchByPage: Boolean(mangaPrompt),
+    // 漫畫／Webtoon（非英語源，含 auto 偵測）强制 NVIDIA 改用 any-to-any 模型：
+    // riva-translate-4b-instruct-v2 僅支援 en↔X，ja→zh／ko→zh 必須用 1.6b。
+    // 只有 NvidiaEngine 消費此欄位，其他引擎忽略（備援換引擎也不受影響）。
+    ...(mangaPrompt && sourceLang !== 'en' ? { modelOverride: NVIDIA_ANY_TO_ANY_MODEL } : {}),
   };
 
   // The same line can mean something different in a different bubble or page.

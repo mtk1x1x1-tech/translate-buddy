@@ -404,7 +404,7 @@ function updateExpertHint(): void {
   if (!hint) return;
   const expert = AI_EXPERTS.find((p) => p.id === select.value);
   const engine = $<HTMLSelectElement>('engine-select').value as EngineId;
-  const llm = engine.startsWith('user-') || ['openai', 'anthropic', 'gemini', 'custom'].includes(engine);
+  const llm = engine.startsWith('user-') || ['gemini', 'custom', 'nvidia'].includes(engine);
   hint.textContent = expert
     ? `${expert.description}${llm ? '' : ' · 僅對 AI 引擎生效，目前引擎使用術語表'}`
     : '選擇領域專家提示詞';

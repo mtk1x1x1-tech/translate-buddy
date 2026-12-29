@@ -53,7 +53,18 @@ test('引擎檔所有外部主機都列在 PRIVACY.md', () => {
   const hosts = new Set(
     [...enginesSrc.matchAll(/['"`]https?:\/\/([a-zA-Z0-9][a-zA-Z0-9.-]*)/g)].map((x) => x[1].toLowerCase())
   );
-  assert.ok(hosts.size >= 10, `預期至少 10 個引擎主機，實際 ${hosts.size}`);
+  // 2026-12 引擎精簡（移除 DeepL/OpenAI/Anthropic/彩雲/火山、新增 NVIDIA）→ 9 顆主機。
+  // 此數值是合理性下限而非放寬斷言：下方 hosts ⊆ PRIVACY.md 的檢查保持不变。
+  assert.ok(hosts.size >= 9, `預期至少 9 個引擎主機，實際 ${hosts.size}`);
   const missing = [...hosts].filter((host) => !privacy.includes(host));
   assert.deepEqual(missing, [], `PRIVACY.md 缺主机：${missing.join(', ')}`);
+});
+
+test('內建引擎清單＝Google/Gemini/Bing/有道/騰訊Hy/NVIDIA（Custom 模板僅留協議機制）', () => {
+  const m = typesSrc.match(/export const ENGINE_CONFIGS[^=]*=\s*\{([\s\S]*?)\n\};/);
+  assert.ok(m, '找不到 ENGINE_CONFIGS（types/index.ts）');
+  const ids = [...m[1].matchAll(/^  (\w+): \{/gm)].map(x => x[1]);
+  // 'custom' 模板留在 ENGINE_CONFIGS（供 user-* profile 的協議機制），但
+  // availableEngines 已將它移出清單——2026-12 引擎精簡的產品決定。
+  assert.deepEqual(ids.filter(id => id !== 'custom').sort(), ['bing', 'gemini', 'google', 'nvidia', 'txhy', 'youdao']);
 });

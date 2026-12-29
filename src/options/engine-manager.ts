@@ -1,4 +1,4 @@
-import { ENGINE_CONFIGS, type EngineId, type UserPreferences } from '../shared/types';
+import { ENGINE_CONFIGS, NVIDIA_MODELS, NVIDIA_DEFAULT_MODEL, type EngineId, type UserPreferences } from '../shared/types';
 import { availableEngines, translationBatchSize } from '../shared/engine-settings';
 import { escapeHtml } from '../shared/utils';
 
@@ -55,9 +55,10 @@ export function renderEngineManager(
     form.className = 'engine-editor';
     form.dataset.engine = id;
     const name = profile?.name || config.displayName || builtin?.displayName || '我的 AI 翻譯';
-    const protocolOptions: Array<'custom' | 'openai' | 'anthropic' | 'gemini' | string> = [
-      'custom', 'openai', 'anthropic', 'gemini',
-      ...(builtin && !['custom', 'openai', 'anthropic', 'gemini'].includes(id) ? [id] : []),
+    // openai/anthropic 內建引擎已移除，對應協議選項一併收回。
+    const protocolOptions: Array<'custom' | 'gemini' | string> = [
+      'custom', 'gemini',
+      ...(builtin && !['custom', 'gemini'].includes(id) ? [id] : []),
     ];
     const formatField = fresh || profile
       ? `<label>API 格式<select name="protocol">
@@ -65,6 +66,11 @@ export function renderEngineManager(
             `<option value="${p}" ${p === (profile?.protocol || builtin?.id || 'custom') ? 'selected' : ''}>${p === 'custom' ? 'OpenAI 相容 API' : escapeHtml(ENGINE_CONFIGS[p as EngineId].displayName)}</option>`).join('')}
         </select></label>`
       : `<label>引擎類型<input value="${escapeHtml(builtin ? `內建 · ${builtin.name}` : '自訂')}" readonly></label>`;
+    // NVIDIA 內建引擎：模型為下拉選單（Riva Translate 兩顆），其餘引擎自由輸入。
+    const modelField = id === 'nvidia'
+      ? `<label>模型<select name="model">${NVIDIA_MODELS.map(m =>
+          `<option value="${m}"${m === (config.model || NVIDIA_DEFAULT_MODEL) ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`
+      : `<label>模型<input name="model" placeholder="例如 gpt-4o-mini" value="${escapeHtml(config.model ?? '')}"></label>`;
     form.innerHTML = `
       <div class="engine-editor-heading"><strong>${escapeHtml(fresh ? '新增翻譯引擎' : name)}</strong>
       <span class="key-status">載入金鑰狀態…</span></div>
@@ -72,7 +78,7 @@ export function renderEngineManager(
         <label>名稱<input name="name" required maxlength="80" value="${escapeHtml(name)}"></label>
         ${formatField}
         <label class="engine-wide">API Endpoint（完整網址）<input name="endpoint" type="url" placeholder="留空使用官方預設" value="${escapeHtml(config.endpoint ?? '')}"></label>
-        <label>模型<input name="model" placeholder="例如 gpt-4o-mini" value="${escapeHtml(config.model ?? '')}"></label>
+        ${modelField}
         <label>每批翻譯段數<input name="batchSize" type="number" min="1" max="50" step="1" required value="${translationBatchSize(config.batchSize)}"></label>
         <label class="engine-wide">API Key<input name="key" type="password" autocomplete="new-password" placeholder="留空保留現有金鑰"></label>
       </div>
@@ -111,7 +117,7 @@ export function renderEngineManager(
       if (!form.reportValidity()) return;
       const data = new FormData(form);
       const field = (key: string) => String(data.get(key) ?? '').trim();
-      const protocol = (fresh ? field('protocol') : profile?.protocol || id) as 'custom' | 'openai' | 'anthropic' | 'gemini';
+      const protocol = fresh ? field('protocol') : (profile?.protocol || id);
       const endpoint = field('endpoint');
       if (!field('name')) { toast('請輸入引擎名稱', 'error'); return; }
       if (endpoint && !isHttpUrl(endpoint)) {
@@ -125,8 +131,10 @@ export function renderEngineManager(
           model: field('model') || undefined, batchSize: Number(field('batchSize')),
         } } };
         if (fresh || profile) {
+          // profile 協議僅限 gemini/custom（openai/anthropic 內建已移除）；
+          // 舊資料或異常值一律回退為 custom。
           next.customEngines = [...(prefs.customEngines ?? []).filter(p => p.id !== id),
-            { id: id as `user-${string}`, name: field('name'), protocol }];
+            { id: id as `user-${string}`, name: field('name'), protocol: protocol === 'gemini' ? 'gemini' : 'custom' }];
         }
         if (field('key')) await send('SAVE_API_KEY', { engine: id, apiKey: field('key') });
         await persist(next);

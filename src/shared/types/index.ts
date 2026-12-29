@@ -6,16 +6,12 @@
 
 export type EngineId =
   | 'google'
-  | 'deepl'
-  | 'openai'
-  | 'anthropic'
   | 'gemini'
   | 'bing'
   | 'youdao'
-  | 'caiyun'
-  | 'volcengine'
-  | 'custom'
   | 'txhy'
+  | 'nvidia'
+  | 'custom'
   | `user-${string}`;
 
 export interface TranslationEngine {
@@ -154,6 +150,9 @@ export interface TranslationRequest {
   /** AI 專家/自訂提示詞（僅 LLM 引擎使用） */
   systemPrompt?: string;
   preserveFormatting?: boolean;
+  /** 呼叫端強制的模型（僅 NVIDIA 引擎消費）：漫畫／Webtoon 等非英語源語對
+   *  強制改用 any-to-any 模型（riva-translate-4b-instruct-v2 僅支援 en↔X）。 */
+  modelOverride?: string;
 }
 
 export interface TranslationResponse {
@@ -229,11 +228,9 @@ export interface User {
 }
 
 export interface UserApiKeys {
-  deepl?: string;
-  openai?: string;
-  anthropic?: string;
   gemini?: string;
-  volcengine?: string;
+  youdao?: string;
+  nvidia?: string;
   custom?: Record<string, string>;
 }
 
@@ -261,7 +258,7 @@ export interface UserPreferences {
   defaultEngine: EngineId;
   fallbackEngines: EngineId[];
   engineConfigs: Record<EngineId, EngineConfig>;
-  customEngines?: Array<{ id: `user-${string}`; name: string; protocol: 'openai' | 'anthropic' | 'gemini' | 'custom' }>;
+  customEngines?: Array<{ id: `user-${string}`; name: string; protocol: 'gemini' | 'custom' }>;
   hiddenEngines?: EngineId[];
   
   // Features
@@ -813,42 +810,6 @@ export const ENGINE_CONFIGS: Record<EngineId, TranslationEngine> = {
     isPremium: false,
     description: 'Free tier available, good general purpose',
   },
-  deepl: {
-    id: 'deepl',
-    name: 'DeepL',
-    displayName: 'DeepL',
-    requiresApiKey: true,
-    supportsBatch: true,
-    supportsGlossary: true,
-    maxTextLength: 100000,
-    languages: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'it', 'nl', 'pl', 'tr'] as LanguageCode[],
-    isPremium: true,
-    description: 'High quality, supports glossary, best for European languages',
-  },
-  openai: {
-    id: 'openai',
-    name: 'OpenAI GPT',
-    displayName: 'OpenAI GPT',
-    requiresApiKey: true,
-    supportsBatch: true,
-    supportsGlossary: true,
-    maxTextLength: 128000,
-    languages: SUPPORTED_LANGUAGES.map(l => l.code).filter(c => c !== 'auto') as LanguageCode[],
-    isPremium: true,
-    description: 'Best quality with custom prompts, supports all languages',
-  },
-  anthropic: {
-    id: 'anthropic',
-    name: 'Anthropic Claude',
-    displayName: 'Claude',
-    requiresApiKey: true,
-    supportsBatch: true,
-    supportsGlossary: true,
-    maxTextLength: 200000,
-    languages: SUPPORTED_LANGUAGES.map(l => l.code).filter(c => c !== 'auto') as LanguageCode[],
-    isPremium: true,
-    description: 'Excellent for nuanced translation, long context',
-  },
   gemini: {
     id: 'gemini',
     name: 'Google Gemini',
@@ -885,30 +846,6 @@ export const ENGINE_CONFIGS: Record<EngineId, TranslationEngine> = {
     isPremium: false,
     description: 'Good for Chinese-English',
   },
-  caiyun: {
-    id: 'caiyun',
-    name: 'Caiyun Translator',
-    displayName: '彩雲小譯',
-    requiresApiKey: true,
-    supportsBatch: true,
-    supportsGlossary: false,
-    maxTextLength: 5000,
-    languages: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko'] as LanguageCode[],
-    isPremium: false,
-    description: 'Specialized in Chinese-English-Japanese-Korean',
-  },
-  volcengine: {
-    id: 'volcengine',
-    name: 'VolcEngine',
-    displayName: '火山引擎',
-    requiresApiKey: true,
-    supportsBatch: true,
-    supportsGlossary: true,
-    maxTextLength: 10000,
-    languages: SUPPORTED_LANGUAGES.map(l => l.code).filter(c => c !== 'auto') as LanguageCode[],
-    isPremium: true,
-    description: 'ByteDance translation, good for Asian languages',
-  },
   custom: {
     id: 'custom',
     name: 'Custom API',
@@ -933,7 +870,31 @@ export const ENGINE_CONFIGS: Record<EngineId, TranslationEngine> = {
     isPremium: false,
     description: '騰訊混元翻譯免費服務，匿名登入無需 API Key',
   },
+  nvidia: {
+    id: 'nvidia',
+    name: 'NVIDIA NIM',
+    displayName: 'NVIDIA 翻譯',
+    requiresApiKey: true,
+    supportsBatch: true,
+    supportsGlossary: true,
+    maxTextLength: 4000,
+    // Riva Translate 支援 37 種語言；此處取與擴充 SUPPORTED_LANGUAGES 的交集（不含马来）。
+    languages: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'ar', 'hi', 'th', 'vi', 'id', 'tr', 'pl', 'nl', 'sv', 'da', 'fi', 'no'] as LanguageCode[],
+    isPremium: false,
+    description: 'NVIDIA NIM Riva Translate 專用翻譯模型，需自行填入 build.nvidia.com 免費 API Key',
+  },
 };
+
+/** NVIDIA NIM 可選翻譯模型（Riva Translate）。 */
+export const NVIDIA_MODELS: readonly string[] = [
+  'nvidia/riva-translate-1.6b',
+  'nvidia/riva-translate-4b-instruct-v2',
+];
+/** 出廠預設：riva-translate-1.6b——兩顆中唯一支援 any↔any 語對的模型。 */
+export const NVIDIA_DEFAULT_MODEL = 'nvidia/riva-translate-1.6b';
+/** any↔any 語對模型：riva-translate-4b-instruct-v2 僅支援 en↔X，
+ *  漫畫（ja→zh）、Webtoon（ko→zh）等非英語源語對一律強制改用這顆。 */
+export const NVIDIA_ANY_TO_ANY_MODEL = 'nvidia/riva-translate-1.6b';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   // 使用者指定出廠預設：繁體中文 + 僅顯示譯文

@@ -33,7 +33,7 @@ Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 ## 功能總覽
 
 - ✅ 網頁雙語對照翻譯（整頁／選取文字／滑鼠懸停）
-- ✅ 多種翻譯引擎：Google、DeepL、OpenAI GPT、Claude、Gemini、Bing、有道、彩雲、火山、自訂 API（需自行填 API Key）
+- ✅ 多種翻譯引擎：Google、Gemini、Bing、有道翻譯、騰訊 Hy 翻譯、NVIDIA（Riva Translate，需自行填 API Key）；亦可新增 OpenAI 相容引擎
 - ✅ PDF 雙語翻譯 + 匯出雙語／純文字
 - ✅ 影片雙語字幕（YouTube／Netflix／Bilibili／Vimeo）+ SRT 下載、未翻譯字幕一鍵重試
 - ✅ 電子書 EPUB 翻譯（捲動／換頁自動翻譯，失敗段落可重試）
@@ -115,13 +115,13 @@ npm test             # 全部測試（建置 + 檢查 + 色票門禁 + e2e）
 | `Alt+M` | 翻譯此頁漫畫 |
 | `Ctrl+Enter` | 翻譯輸入框內容 |
 
-## 使用 DeepL／GPT 等引擎
+## 使用 Gemini／NVIDIA 等引擎
 
 設定 → 翻譯引擎 → API Keys，填入對應金鑰：
 
-- DeepL: [deepl.com/pro-api](https://www.deepl.com/pro-api)（免費版金鑰結尾 `:fx`）
-- OpenAI: [platform.openai.com](https://platform.openai.com)
 - Gemini: [aistudio.google.com](https://aistudio.google.com)
+- NVIDIA: [build.nvidia.com](https://build.nvidia.com)（Riva Translate 專用翻譯模型，免費金鑰；模型可選 `riva-translate-1.6b`（預設，支援任意語對）或 `riva-translate-4b-instruct-v2`（僅支援 en↔X））
+- 有道：有道智雲開放平台申請後填入
 
 API Key 以 AES-256-GCM 加密儲存在本機，不會上傳。
 
@@ -131,9 +131,8 @@ API Key 以 AES-256-GCM 加密儲存在本機，不會上傳。
 
 | 引擎類型 | 應用方式 |
 |---|---|
-| GPT / Claude / Gemini | 術語對注入 system prompt（翻譯當下即使用正確術語） |
-| Google / Bing / 彩雲 / 火山 | 譯文後置替換（引擎輸出常保留原文術語，逐一校正） |
-| DeepL / 有道 | 同上，另保留服務商原生詞庫 API 掛點 |
+| Gemini / NVIDIA / OpenAI 相容 | 術語對注入 system prompt（翻譯當下即使用正確術語） |
+| Google / Bing / 有道 / 騰訊 Hy | 譯文後置替換（引擎輸出常保留原文術語，逐一校正） |
 
 搭配 AI 提示詞（設定 → AI 提示詞）可進一步控制領域語氣。
 

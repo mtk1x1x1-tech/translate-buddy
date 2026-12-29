@@ -617,8 +617,9 @@ const glossaryMarker = (i: number) =>
   String.fromCharCode(GLOSSARY_MARK_BASE + (i % GLOSSARY_MARK_RADIX)) +
   '\uE001';
 
-/** Engines that pass PUA marker tokens through untouched (machine translation). */
-const MARKER_SAFE_ENGINES = new Set(['google', 'bing', 'deepl', 'youdao', 'caiyun', 'volcengine']);
+/** Engines that pass PUA marker tokens through untouched (machine translation).
+ *  NVIDIA/Riva 未列入：marker 穿透性未經實測驗證，保守走非 marker 路徑。 */
+const MARKER_SAFE_ENGINES = new Set(['google', 'bing', 'youdao']);
 
 /**
  * Split a marker-wrapped translation back into one chunk per text node.
