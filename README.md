@@ -120,7 +120,7 @@ npm test             # 全部測試（建置 + 檢查 + 色票門禁 + e2e）
 設定 → 翻譯引擎 → API Keys，填入對應金鑰：
 
 - Gemini: [aistudio.google.com](https://aistudio.google.com)
-- NVIDIA: [build.nvidia.com](https://build.nvidia.com)（Riva Translate 專用翻譯模型，免費金鑰；模型可選 `riva-translate-1.6b`（預設，支援任意語對）或 `riva-translate-4b-instruct-v2`（僅支援 en↔X））
+- NVIDIA: [build.nvidia.com](https://build.nvidia.com)（免費金鑰；模型可選 `riva-translate-1.6b`（預設，Riva 專用翻譯，支援任意語對）、`riva-translate-4b-instruct-v2`（Riva 專用翻譯，僅支援 en↔X）、`openai/gpt-oss-20b`（OpenAI 通用推理模型；其 free endpoint 已被 NVIDIA 標記 deprecated，可用性依官方現況））
 - 有道：有道智雲開放平台申請後填入
 
 API Key 以 AES-256-GCM 加密儲存在本機，不會上傳。

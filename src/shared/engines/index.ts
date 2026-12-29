@@ -23,7 +23,7 @@ import type {
   ErrorCode,
   UserPreferences,
 } from '../types';
-import { ENGINE_CONFIGS, createError, resolveSystemPrompt, NVIDIA_DEFAULT_MODEL } from '../types';
+import { ENGINE_CONFIGS, createError, resolveSystemPrompt, NVIDIA_DEFAULT_MODEL, NVIDIA_EN_ONLY_MODELS } from '../types';
 import { getApiKey, getPreferences } from '../storage';
 import { translationBatchSize } from '../engine-settings';
 import { TranslationLane } from '../translation-lane';
@@ -1460,12 +1460,18 @@ class NvidiaEngine extends BaseEngine {
     if (!this.config.apiKey) {
       throw createError('INVALID_API_KEY', 'NVIDIA API Key 未設定（至 build.nvidia.com 免費申請）');
     }
+    const selectedModel = this.config.model || NVIDIA_DEFAULT_MODEL;
+    // 漫畫／Webtoon 非英語源語對（呼叫端送 modelOverride）：僅 en↔X 模型
+    // （riva-translate-4b-instruct-v2）強制改用 any-to-any 1.6b；
+    // gpt-oss-20b、1.6b 等能處理非英語語對的模型照使用者選擇。
+    const model = request.modelOverride && NVIDIA_EN_ONLY_MODELS.includes(selectedModel)
+      ? request.modelOverride
+      : selectedModel;
     return this.translateOpenAICompatible('nvidia', request, {
       endpoint: this.config.endpoint
         ? normalizeOpenAIEndpoint(this.config.endpoint)
         : 'https://integrate.api.nvidia.com/v1/chat/completions',
-      // 呼叫端強制模型（漫畫／Webtoon 非英語語對 → any-to-any 1.6b）＞使用者設定＞出廠預設。
-      model: request.modelOverride || this.config.model || NVIDIA_DEFAULT_MODEL,
+      model,
       headers: {
         'Authorization': `Bearer ${this.config.apiKey}`,
         ...this.config.customHeaders,

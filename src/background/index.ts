@@ -780,9 +780,9 @@ async function handleTranslateBatch(
     context: typeof payload.context === 'string' ? payload.context.slice(0, 900) : undefined,
     systemPrompt: mangaPrompt,
     batchByPage: Boolean(mangaPrompt),
-    // 漫畫／Webtoon（非英語源，含 auto 偵測）强制 NVIDIA 改用 any-to-any 模型：
-    // riva-translate-4b-instruct-v2 僅支援 en↔X，ja→zh／ko→zh 必須用 1.6b。
-    // 只有 NvidiaEngine 消費此欄位，其他引擎忽略（備援換引擎也不受影響）。
+    // 漫畫／Webtoon（非英語源，含 auto 偵測）提示 NVIDIA 強制改用 any-to-any 模型：
+    // 僅對 en↔X-only 的選取模型（riva-translate-4b-instruct-v2）生效；
+    // gpt-oss-20b／1.6b 等能處理非英語語對的模型照選擇。其他引擎忽略此欄位。
     ...(mangaPrompt && sourceLang !== 'en' ? { modelOverride: NVIDIA_ANY_TO_ANY_MODEL } : {}),
   };
 

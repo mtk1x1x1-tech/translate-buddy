@@ -881,20 +881,25 @@ export const ENGINE_CONFIGS: Record<EngineId, TranslationEngine> = {
     // Riva Translate 支援 37 種語言；此處取與擴充 SUPPORTED_LANGUAGES 的交集（不含马来）。
     languages: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'ar', 'hi', 'th', 'vi', 'id', 'tr', 'pl', 'nl', 'sv', 'da', 'fi', 'no'] as LanguageCode[],
     isPremium: false,
-    description: 'NVIDIA NIM Riva Translate 專用翻譯模型，需自行填入 build.nvidia.com 免費 API Key',
+    description: 'NVIDIA NIM 託管模型（Riva Translate／gpt-oss-20b），需自行填入 build.nvidia.com API Key',
   },
 };
 
-/** NVIDIA NIM 可選翻譯模型（Riva Translate）。 */
+/** NVIDIA NIM 可選模型（Riva Translate 專用翻譯＋OpenAI 通用模型）。 */
 export const NVIDIA_MODELS: readonly string[] = [
   'nvidia/riva-translate-1.6b',
   'nvidia/riva-translate-4b-instruct-v2',
+  // OpenAI 通用推理模型（多語言，可處理 ja→zh 等非英語語對）。
+  // 注意：NVIDIA 已將它 free endpoint 標記為 deprecated，可用性依官方現況。
+  'openai/gpt-oss-20b',
 ];
-/** 出廠預設：riva-translate-1.6b——兩顆中唯一支援 any↔any 語對的模型。 */
+/** 出廠預設：riva-translate-1.6b（Riva 專用翻譯，支援 any↔any 語對）。 */
 export const NVIDIA_DEFAULT_MODEL = 'nvidia/riva-translate-1.6b';
-/** any↔any 語對模型：riva-translate-4b-instruct-v2 僅支援 en↔X，
- *  漫畫（ja→zh）、Webtoon（ko→zh）等非英語源語對一律強制改用這顆。 */
+/** 非英語源語對（漫畫 ja→zh、Webtoon ko→zh 等）的強制改用目標。 */
 export const NVIDIA_ANY_TO_ANY_MODEL = 'nvidia/riva-translate-1.6b';
+/** 僅支援 en↔X 語對的模型：遇到非英語源語對時，呼叫端的 modelOverride
+ *  會強制接管改用 NVIDIA_ANY_TO_ANY_MODEL；其餘模型照使用者選擇。 */
+export const NVIDIA_EN_ONLY_MODELS: readonly string[] = ['nvidia/riva-translate-4b-instruct-v2'];
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   // 使用者指定出廠預設：繁體中文 + 僅顯示譯文
