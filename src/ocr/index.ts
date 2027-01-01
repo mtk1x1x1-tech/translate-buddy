@@ -5,6 +5,7 @@ import { detectMangaText, overlap, releaseMangaDetector, warmMangaDetector } fro
 import { CHARSPOT_CACHE, charspotReader, charspotUrls, readCharspot, releaseCharspot } from './charspot';
 import { releaseGpuDetector } from './gpu-bridge';
 import { browserTranslator, MANGA_LANGUAGE_PAIR } from '../shared/manga-offline';
+import { installTinyAsrEngine } from '../asr/engine';
 
 let cachedWorker: { language: OcrLanguage; worker: Worker } | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -343,3 +344,7 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   })();
   return true;
 });
+
+// 同一個 offscreen 文件兼做本機運算：除了 OCR，也承載 TinyASR 語音辨識
+// （無字幕影片的可选引擎）。ASR 有自己独立的訊息監聽，不影響上面的 OCR 路由。
+installTinyAsrEngine();

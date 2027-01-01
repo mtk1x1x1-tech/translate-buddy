@@ -201,6 +201,32 @@
             <label><input type="checkbox" id="pref-video-audio-capture"> 沒有字幕軌時允許擷取分頁音訊</label>
             <p class="hint">先在這裡同意，點「翻譯小助手」就會直接開啟分頁音訊選擇，不再跳出確認視窗。Chrome 規定每次仍要親自挑選分頁並勾選「分享分頁音訊」，這一步無法預先授權；未勾選時仍會詢問，不會偷偷擷取。</p>
           </div>
+          <div class="field">
+            <label for="pref-video-asr-engine">在地語音辨識引擎（沒有字幕軌的影片）</label>
+            <select id="pref-video-asr-engine">
+              <option value="chrome">Chrome 內建（僅英文）</option>
+              <option value="tinyasr">TinyASR（多國語言・裝置端）</option>
+            </select>
+            <p class="hint">TinyASR 是 Telegram 開源的在地語音辨識（Apache-2.0），支援中／日／韓等 75 種語言。首次使用下載對應語言包（約 30–38 MB，之後本機快取），音訊不會離開裝置。</p>
+          </div>
+          <div class="field">
+            <label for="pref-video-asr-language">語音辨識語言（TinyASR）</label>
+            <select id="pref-video-asr-language">
+              <option value="">跟隨網頁來源語言</option>
+              <option value="zh-Hant">中文（繁體）</option>
+              <option value="zh-Hans">中文（簡體）</option>
+              <option value="ja">日本語</option>
+              <option value="ko">한국어</option>
+              <option value="yue">廣東話</option>
+              <option value="en">English</option>
+              <option value="es">Español</option>
+              <option value="it">Italiano</option>
+              <option value="pt">Português</option>
+              <option value="fr">Français</option>
+              <option value="de">Deutsch</option>
+            </select>
+            <p class="hint">只影響 TinyASR 引擎。不同語言對應不同語言包，換語言需重新下載。</p>
+          </div>
         </div>
 
         <div class="field-group">

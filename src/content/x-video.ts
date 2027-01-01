@@ -3,6 +3,7 @@ import { availableEngines } from '../shared/engine-settings';
 import { backgroundWithOpacity, stripSoundTags } from '../shared/subtitle';
 import type { UserPreferences } from '../shared/types';
 import { UI, VIDEO_FALLBACK } from '../shared/tokens';
+import { resolveAsrLanguage, tinyAsrWordsText, type TinyAsrEvent } from '../asr/models';
 
 interface LocalRecognition {
   processLocally: boolean;
@@ -191,6 +192,8 @@ export function installXVideoControl(
         .then(stored => (stored.preferences ?? {}) as Partial<UserPreferences>)
         .catch(() => ({} as Partial<UserPreferences>));
     if (signal.aborted) return;
+    // 無字幕影片的在地語音引擎：Chrome 內建（僅英文，沿用旧路徑）或 TinyASR。
+    const asrEngine = preferences.videoAsrEngine === 'tinyasr' ? 'tinyasr' : 'chrome';
     const target = preferences.videoTargetLanguage || 'zh-TW';
     const tracks = Array.from(video.textTracks)
       .filter(t => ['captions', 'subtitles'].includes(t.kind));
@@ -221,9 +224,10 @@ export function installXVideoControl(
     }
 
     let stream: MediaStream | null = null;
+    let tinyAsrAudio: AudioContext | undefined;
     try {
       if (cloud && !engine) throw Error('所選引擎已移除或隱藏，請至「影片字幕」重新選擇。');
-      if (!track && !Recognition?.available) throw Error('沒有字幕軌；此 Chrome 不支援本機英文語音辨識。');
+      if (!track && asrEngine === 'chrome' && !Recognition?.available) throw Error('沒有字幕軌；此 Chrome 不支援本機英文語音辨識。');
       if (!track) {
         // Before any other await: the picker must open inside the same click.
         stream = await acquireAudio();
@@ -233,6 +237,14 @@ export function installXVideoControl(
             || !stream.getAudioTracks().length)
           throw Error('需要選擇瀏覽器分頁並分享分頁音訊');
         for (const t of stream.getTracks()) t.addEventListener('ended', () => finish('分享已結束'), { signal });
+        if (asrEngine === 'tinyasr') {
+          // 在剛結束的 user gesture 附近建立 16 kHz 音訊圖：首次使用要下載
+          // 數十分鐘的語言包，之後再建 AudioContext 會被自動播放政策擋成 suspended。
+          const ctx = new AudioContext({ sampleRate: 16000 });
+          await ctx.resume().catch(() => undefined);
+          tinyAsrAudio = ctx;
+          cleanup(() => { void tinyAsrAudio?.close().catch(() => undefined); });
+        }
       }
 
       const pair = { sourceLanguage: source, targetLanguage: chromeTarget(target) };
@@ -241,21 +253,23 @@ export function installXVideoControl(
         : await browser.Translator?.availability(pair);
       if (signal.aborted) return;
       if (!translationPack || translationPack === 'unavailable') throw Error(`本機不支援 ${source} → ${target}，可至「影片字幕」設定選用 API。`);
-      const speechPack = track ? 'available' : await Recognition!.available({
-        langs: ['en-US'], processLocally: true,
-      });
-      if (signal.aborted) return;
-      if (speechPack === 'unavailable') throw Error('Chrome 的本機英文辨識模型不可用。');
-
-      // No blocking window.confirm(): a modal here freezes the flow and cannot
-      // be pre-answered from settings, which is exactly what the user hit.
-      // Downloads are the only step that may still need its own click.
-      if (!track && speechPack !== 'available') {
-        const installed = await withDownload('英文辨識模型', () => Recognition!.install({
+      if (!track && asrEngine === 'chrome') {
+        const speechPack = await Recognition!.available({
           langs: ['en-US'], processLocally: true,
-        }));
-        if (!installed) throw Error('未能安裝 Chrome 語音包');
+        });
         if (signal.aborted) return;
+        if (speechPack === 'unavailable') throw Error('Chrome 的本機英文辨識模型不可用。');
+
+        // No blocking window.confirm(): a modal here freezes the flow and cannot
+        // be pre-answered from settings, which is exactly what the user hit.
+        // Downloads are the only step that may still need its own click.
+        if (speechPack !== 'available') {
+          const installed = await withDownload('英文辨識模型', () => Recognition!.install({
+            langs: ['en-US'], processLocally: true,
+          }));
+          if (!installed) throw Error('未能安裝 Chrome 語音包');
+          if (signal.aborted) return;
+        }
       }
       const createTranslator = () => browser.Translator!.create({ ...pair, signal });
       const translator = cloud || useHumanTrack ? null : translationPack === 'available' ? await createTranslator()
@@ -456,6 +470,81 @@ export function installXVideoControl(
         prefetchTimer = window.setInterval(nudge, 2000);
         cleanup(() => { if (prefetchTimer) clearInterval(prefetchTimer); });
         nudge();
+      } else if (asrEngine === 'tinyasr') {
+        // TinyASR（Telegram 開源、裝置端、75 語言）：音訊 chunk 送到 offscreen
+        // 文件的引擎，換回带詞級時間的 commit 事件；翻譯／顯示管線與內建路徑相同。
+        const lang = resolveAsrLanguage(preferences);
+        const asrId = crypto.randomUUID();
+        const res = await sendMessage<{ ok?: boolean; error?: { message?: string } }>(
+          { type: 'ASR_START', payload: { sessionId: asrId, lang } }, 600000,
+        );
+        if (!res?.ok) throw Error(res?.error?.message || 'TinyASR 無法啟動');
+        const audio = tinyAsrAudio ?? new AudioContext({ sampleRate: 16000 });
+        tinyAsrAudio = undefined; // 所有權轉給這個分支的 cleanup。
+        // state 是异步变化的；用函数回读避开 TS 对联合类型的 narrowing。
+        const isRunning = (): boolean => audio.state === 'running';
+        if (!isRunning()) {
+          await audio.resume().catch(() => undefined);
+          if (!isRunning()) throw Error('瀏覽器暫停了音訊，請再按一次「翻譯小助手」重試');
+        }
+        const source = audio.createMediaStreamSource(stream!);
+        const processor = audio.createScriptProcessor(4096, 1, 1);
+        const sink = audio.createGain();
+        sink.gain.value = 0;
+        source.connect(processor);
+        processor.connect(sink);
+        sink.connect(audio.destination);
+        let pending = new Float32Array(0);
+        processor.onaudioprocess = event => {
+          const input = event.inputBuffer;
+          const channels = input.numberOfChannels;
+          const mono = new Float32Array(input.length);
+          for (let channel = 0; channel < channels; channel++) {
+            const data = input.getChannelData(channel);
+            for (let i = 0; i < data.length; i++) mono[i] += data[i] / channels;
+          }
+          const merged = new Float32Array(pending.length + mono.length);
+          merged.set(pending);
+          merged.set(mono, pending.length);
+          const whole = Math.floor(merged.length / 32000) * 32000; // 每 2 秒送一 chunk
+          if (whole > 0) {
+            pending = merged.slice(whole);
+            // 不用 sendMessage 工具函式：背景對 chunk 不回話，callback 版會收到 lastError。
+            void chrome.runtime.sendMessage({
+              type: 'ASR_AUDIO_CHUNK', payload: { sessionId: asrId, pcm: merged.slice(0, whole) },
+            }).catch(() => undefined);
+          } else {
+            pending = merged;
+          }
+        };
+        let announced = false;
+        const onAsrMessage = (message: { type?: string; sessionId?: string; ev?: TinyAsrEvent[]; text?: string }) => {
+          if (message?.sessionId !== asrId) return;
+          if (message.type === 'ASR_EVENTS') {
+            for (const ev of message.ev ?? []) {
+              if (ev.type !== 'commit') continue;
+              const text = tinyAsrWordsText(ev.words);
+              if (!text) continue;
+              if (!announced) { announced = true; clearNote(); }
+              void display(text);
+            }
+          } else if (message.type === 'ASR_PROGRESS') {
+            note(message.text ?? '');
+          } else if (message.type === 'ASR_ERROR') {
+            finish(message.text || 'TinyASR 辨識失敗');
+          }
+        };
+        chrome.runtime.onMessage.addListener(onAsrMessage);
+        cleanup(() => {
+          processor.onaudioprocess = null;
+          source.disconnect();
+          processor.disconnect();
+          sink.disconnect();
+          void audio.close().catch(() => undefined);
+          chrome.runtime.onMessage.removeListener(onAsrMessage);
+          void chrome.runtime.sendMessage({ type: 'ASR_STOP', payload: { sessionId: asrId } }).catch(() => undefined);
+        });
+        note('TinyASR：辨識到語句就會顯示字幕');
       } else {
         const recognizer = new Recognition!();
         if (!('processLocally' in recognizer)) throw Error('本機辨識不可用');

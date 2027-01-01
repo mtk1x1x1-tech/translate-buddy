@@ -24,7 +24,11 @@ const selectionKey = (tabId: number) => `image-selection-${tabId}`;
 let recognizing = false;
 let openingOcr: Promise<void> | undefined;
 
-function ensureOcrDocument(): Promise<void> {
+/**
+ * 確保 offscreen 運算文件存在。同一時間只能有一個 offscreen 文件，
+ * 漫畫 OCR 與 TinyASR 語音辨識共用同一文件（見 src/asr/engine.ts）。
+ */
+export function ensureOcrDocument(): Promise<void> {
   openingOcr ??= (async () => {
     const documentUrl = chrome.runtime.getURL('ocr/index.html');
     const exists = chrome.runtime.getContexts
@@ -34,7 +38,7 @@ function ensureOcrDocument(): Promise<void> {
       await chrome.offscreen.createDocument({
         url: 'ocr/index.html',
         reasons: [chrome.offscreen.Reason.WORKERS],
-        justification: 'Run OCR locally on a user-selected image',
+        justification: 'Run OCR and on-device speech recognition locally',
       });
     }
   })().finally(() => { openingOcr = undefined; });

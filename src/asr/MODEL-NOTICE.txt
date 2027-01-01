@@ -1,0 +1,30 @@
+TinyASR — on-device speech recognition
+==========================================================
+
+Bundled runtime
+---------------
+tinyasr.wasm (single-threaded SIMD128 WebAssembly build)
+  Source:  https://github.com/dkaraush/tinyasr (web/tinyasr.wasm)
+  License: Apache License 2.0
+  Copyright: the tinyasr authors / Dmytro Karaush, published by Telegram.
+  The full Apache-2.0 license text is in THIRD-PARTY-NOTICES.md at the
+  repository root; see also https://www.apache.org/licenses/LICENSE-2.0
+
+Downloaded at runtime (never bundled in this repository)
+----------------------------------------------------------
+When the user picks the TinyASR engine for a video without captions, the
+extension downloads model packs once from Hugging Face and caches them in
+the browser's Cache Storage:
+
+  Repository: https://huggingface.co/TelegramMessenger/TinyASR
+  License:    Apache License 2.0 (quantized INT4 models included)
+  Files:      per-language .tzf.gz packs (~29–38 MiB each, e.g. zh, ja, ko,
+              en-ru-uk) plus silero_vad.onnx (~2 MiB, required by the engine)
+
+Silero VAD (speech activity detection used inside the packs)
+  License: MIT (c https://github.com/snake- / Silero team)
+  Downloaded only as part of the TelegramMessenger/TinyASR helper model.
+
+Audio never leaves the device. Recognition runs entirely in the extension's
+offscreen document; the only network traffic is the one-time model download
+from huggingface.co (the same host already used for the manga OCR models).

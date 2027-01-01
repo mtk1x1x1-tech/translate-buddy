@@ -66,6 +66,10 @@ function copyAssets() {
   copyFileSync(join(srcDir, 'ocr/gpu/index.html'), join(ocrDir, 'gpu/index.html'));
   copyFileSync(join(srcDir, 'ocr/yolo26n.onnx'), join(ocrDir, 'yolo26n.onnx'));
   copyFileSync(join(srcDir, 'ocr/MODEL-NOTICE.txt'), join(ocrDir, 'MODEL-NOTICE.txt'));
+  // TinyASR（可選的本機語音辨識）：WASM 引擎隨擴充功能打包；語言包與
+  // Silero VAD 執行期從 huggingface.co 下載並快取（見 src/asr/engine.ts）。
+  copyFileSync(join(srcDir, 'asr/tinyasr.wasm'), join(ocrDir, 'tinyasr.wasm'));
+  copyFileSync(join(srcDir, 'asr/MODEL-NOTICE.txt'), join(ocrDir, 'ASR-MODEL-NOTICE.txt'));
   // Old build layout: pdf.js main+worker were hand-copied into assets/pdf and
   // never refreshed. Delete leftovers so a stale dist cannot ship the
   // vulnerable 3.11.174 copy (CVE-2024-4367).
@@ -186,6 +190,8 @@ async function buildAll() {
         'options/index': entries['options/index'],
         'ocr/index': entries['ocr/index'],
         'ocr/gpu/index': join(srcDir, 'ocr/gpu/index.ts'),
+        // TinyASR worker：獨立 IIFE，offscreen 页面用 new Worker 載入。
+        'ocr/asr-worker': join(srcDir, 'asr/worker.ts'),
       },
       outdir: outDir,
       format: 'iife',
@@ -378,6 +384,7 @@ if (isWatch) {
         'options/index': entries['options/index'],
         'ocr/index': entries['ocr/index'],
         'ocr/gpu/index': join(srcDir, 'ocr/gpu/index.ts'),
+        'ocr/asr-worker': join(srcDir, 'asr/worker.ts'),
       },
       outdir: outDir,
       format: 'iife',

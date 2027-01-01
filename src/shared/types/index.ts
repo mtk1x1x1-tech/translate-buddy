@@ -150,8 +150,8 @@ export interface TranslationRequest {
   /** AI 專家/自訂提示詞（僅 LLM 引擎使用） */
   systemPrompt?: string;
   preserveFormatting?: boolean;
-  /** 呼叫端強制的模型（僅 NVIDIA 引擎消費）：漫畫／Webtoon 等非英語源語對
-   *  強制改用 any-to-any 模型（riva-translate-4b-instruct-v2 僅支援 en↔X）。 */
+  /** 呼叫端強制的模型（僅 NVIDIA 引擎消費）：保留給 en↔X-only 專用 MT 模型，
+   *  遇到非英語源語對時強制改用通用 LLM 模型。 */
   modelOverride?: string;
 }
 
@@ -287,6 +287,10 @@ export interface UserPreferences {
   videoFilterSoundTags?: boolean;
   /** 事先同意：沒有字幕軌時擷取分頁音訊做本機辨識（省去每次的確認視窗） */
   videoAllowAudioCapture?: boolean;
+  /** 無字幕影片的在地語音辨識引擎：Chrome 內建（僅英文）或 TinyASR（多國語言、裝置端） */
+  videoAsrEngine?: 'chrome' | 'tinyasr';
+  /** TinyASR 辨識語言（如 zh-Hant／ja／ko／en）；空字串＝跟隨網頁來源語言 */
+  videoAsrLanguage?: string;
   /** 翻譯字幕時隱藏網站原生字幕，避免兩層字幕重疊 */
   videoHideNativeCaptions?: boolean;
   /** 歌詞 KTV 效果：已唱到的字由左至右填色 */
@@ -881,25 +885,23 @@ export const ENGINE_CONFIGS: Record<EngineId, TranslationEngine> = {
     // Riva Translate 支援 37 種語言；此處取與擴充 SUPPORTED_LANGUAGES 的交集（不含马来）。
     languages: ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'fr', 'de', 'es', 'pt', 'ru', 'ar', 'hi', 'th', 'vi', 'id', 'tr', 'pl', 'nl', 'sv', 'da', 'fi', 'no'] as LanguageCode[],
     isPremium: false,
-    description: 'NVIDIA NIM 託管模型（Riva Translate／gpt-oss-20b），需自行填入 build.nvidia.com API Key',
+    description: 'NVIDIA NIM 託管模型（Nemotron／通用 LLM），需自行填入 build.nvidia.com API Key',
   },
 };
 
-/** NVIDIA NIM 可選模型（Riva Translate 專用翻譯＋OpenAI 通用模型）。 */
+/** NVIDIA NIM 可選模型（皆為通用 LLM；已下架的 Riva 4B／1.6B、EOL 的 gpt-oss-20b 已移除）。 */
 export const NVIDIA_MODELS: readonly string[] = [
-  'nvidia/riva-translate-1.6b',
-  'nvidia/riva-translate-4b-instruct-v2',
-  // OpenAI 通用推理模型（多語言，可處理 ja→zh 等非英語語對）。
-  // 注意：NVIDIA 已將它 free endpoint 標記為 deprecated，可用性依官方現況。
-  'openai/gpt-oss-20b',
+  // Nemotron 3.5 Lightning：30B A3B MoE、低延遲；翻譯時關閉 thinking。
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  // 備選：多語言通用模型（涵蓋較多語系）。
+  'google/gemma-3-12b-it',
 ];
-/** 出廠預設：riva-translate-1.6b（Riva 專用翻譯，支援 any↔any 語對）。 */
-export const NVIDIA_DEFAULT_MODEL = 'nvidia/riva-translate-1.6b';
+/** 出廠預設：nemotron-3.5-lightning（最快且支援 ja→zh 等非英語語對）。 */
+export const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
 /** 非英語源語對（漫畫 ja→zh、Webtoon ko→zh 等）的強制改用目標。 */
-export const NVIDIA_ANY_TO_ANY_MODEL = 'nvidia/riva-translate-1.6b';
-/** 僅支援 en↔X 語對的模型：遇到非英語源語對時，呼叫端的 modelOverride
- *  會強制接管改用 NVIDIA_ANY_TO_ANY_MODEL；其餘模型照使用者選擇。 */
-export const NVIDIA_EN_ONLY_MODELS: readonly string[] = ['nvidia/riva-translate-4b-instruct-v2'];
+export const NVIDIA_ANY_TO_ANY_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+/** 僅支援 en↔X 語對的模型（目前無；保留給未來重新加入專用 MT 模型時使用）。 */
+export const NVIDIA_EN_ONLY_MODELS: readonly string[] = [];
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   // 使用者指定出廠預設：繁體中文 + 僅顯示譯文
@@ -942,6 +944,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   videoPreferHumanCaptions: true,
   videoFilterSoundTags: true,
   videoAllowAudioCapture: false,
+  videoAsrEngine: 'chrome',
+  videoAsrLanguage: '',
   videoHideNativeCaptions: true,
   videoKaraokeEffect: true,
   videoKaraokeAutoDetect: true,

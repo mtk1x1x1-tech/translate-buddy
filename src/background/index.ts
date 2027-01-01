@@ -18,7 +18,7 @@ import { initStorage, getPreferences, updatePreferences, addHistoryEntry, increm
 import { translateWithFallback } from '../shared/engines';
 import { initSubscription, recordCharacterUsage, getCurrentTier } from '../shared/subscription';
 import { generateId, extractDomain } from '../shared/utils';
-import { captureImage, startImageSelection, stopImageSelection } from './image';
+import { captureImage, ensureOcrDocument, startImageSelection, stopImageSelection } from './image';
 import { MANGA_CLOUD_REVIEW_KEY, MANGA_OFFLINE_KEY } from '../shared/manga-offline';
 import {
   MANGA_CORRECTIONS_KEY, applyMangaCorrections, correctionBlockKey, trimMangaCorrectionStore,
@@ -600,7 +600,32 @@ const messageHandlers: Record<string, MessageHandler> = {
   'EXPORT_DATA': handleExportData,
   'IMPORT_DATA': handleImportData,
   'PING': async () => ({ pong: true }),
+  'ASR_START': handleAsrStart,
+  'ASR_STOP': handleAsrStop,
 };
+
+// ============ TinyASR（本機語音辨識）============
+//
+// 控制訊息（start/stop）由背景確保 offscreen 運算文件存在後轉送；
+// 音訊chunk與辨識事件不經過背景（見 onMessage 的 early return）。
+
+async function handleAsrStart(payload: { sessionId?: unknown; lang?: unknown }): Promise<{ started: boolean }> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
+  const lang = typeof payload?.lang === 'string' ? payload.lang : '';
+  if (!sessionId || !lang) throw new Error('ASR 啟動參數無效');
+  await ensureOcrDocument();
+  await chrome.runtime.sendMessage({ type: 'ASR_CONTROL', payload: { action: 'start', sessionId, lang } });
+  return { started: true };
+}
+
+async function handleAsrStop(payload: { sessionId?: unknown }): Promise<{ stopped: boolean }> {
+  const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : '';
+  if (!sessionId) throw new Error('ASR 停止參數無效');
+  // 文件可能已被 OCR 的錯誤路徑關閉：停不掉也當成功，內容腳本會自行收尾。
+  await chrome.runtime.sendMessage({ type: 'ASR_CONTROL', payload: { action: 'stop', sessionId } })
+    .catch(() => undefined);
+  return { stopped: true };
+}
 
 // ============ Sender Validation ============
 
@@ -627,6 +652,11 @@ function isPrivilegedSender(sender: chrome.runtime.MessageSender): boolean {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'PAGE_TRANSLATION_PROGRESS') return false;
+  // TinyASR：音訊chunk由內容腳本直送 offscreen 文件；事件／進度由 offscreen
+  // 廣播回內容腳本。背景一律不回話——回話會讓不用 callback 的 send 端收到
+  // 「message port closed」的 lastError。
+  if (message.type === 'ASR_AUDIO_CHUNK' || message.type === 'ASR_EVENTS' ||
+      message.type === 'ASR_PROGRESS' || message.type === 'ASR_ERROR') return false;
   const handler = messageHandlers[message.type] as MessageHandler | undefined;
 
   // Security: reject privileged operations originating from content scripts
@@ -780,9 +810,8 @@ async function handleTranslateBatch(
     context: typeof payload.context === 'string' ? payload.context.slice(0, 900) : undefined,
     systemPrompt: mangaPrompt,
     batchByPage: Boolean(mangaPrompt),
-    // 漫畫／Webtoon（非英語源，含 auto 偵測）提示 NVIDIA 強制改用 any-to-any 模型：
-    // 僅對 en↔X-only 的選取模型（riva-translate-4b-instruct-v2）生效；
-    // gpt-oss-20b／1.6b 等能處理非英語語對的模型照選擇。其他引擎忽略此欄位。
+    // 漫畫／Webtoon（非英語源，含 auto 偵測）提示 NVIDIA 強制改用通用 LLM 模型：
+    // 僅對 en↔X-only 的模型生效（目前清單無此類模型，等於照使用者選擇）。其他引擎忽略此欄位。
     ...(mangaPrompt && sourceLang !== 'en' ? { modelOverride: NVIDIA_ANY_TO_ANY_MODEL } : {}),
   };
 

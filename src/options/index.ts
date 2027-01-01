@@ -368,6 +368,8 @@ function loadPreferenceValues(): void {
   $<HTMLInputElement>('pref-video-human').checked = prefs.videoPreferHumanCaptions !== false;
   $<HTMLInputElement>('pref-video-filter-sound').checked = prefs.videoFilterSoundTags !== false;
   $<HTMLInputElement>('pref-video-audio-capture').checked = prefs.videoAllowAudioCapture === true;
+  $<HTMLSelectElement>('pref-video-asr-engine').value = prefs.videoAsrEngine === 'tinyasr' ? 'tinyasr' : 'chrome';
+  $<HTMLSelectElement>('pref-video-asr-language').value = prefs.videoAsrLanguage ?? '';
   $<HTMLInputElement>('pref-video-youtube').checked = prefs.videoYouTubeTranslate !== false;
   $<HTMLInputElement>('pref-video-youtube-segment').checked = prefs.videoYouTubeSegment !== false;
   $<HTMLInputElement>('pref-video-youtube-smart').checked = prefs.videoYouTubeSmartSegment === true;
@@ -883,6 +885,8 @@ async function savePreferences(): Promise<void> {
     videoPreferHumanCaptions: $<HTMLInputElement>('pref-video-human').checked,
     videoFilterSoundTags: $<HTMLInputElement>('pref-video-filter-sound').checked,
     videoAllowAudioCapture: $<HTMLInputElement>('pref-video-audio-capture').checked,
+    videoAsrEngine: $<HTMLSelectElement>('pref-video-asr-engine').value as UserPreferences['videoAsrEngine'],
+    videoAsrLanguage: $<HTMLSelectElement>('pref-video-asr-language').value,
     videoYouTubeTranslate: $<HTMLInputElement>('pref-video-youtube').checked,
     videoYouTubeSegment: $<HTMLInputElement>('pref-video-youtube-segment').checked,
     videoYouTubeSmartSegment: $<HTMLInputElement>('pref-video-youtube-smart').checked,
