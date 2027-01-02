@@ -348,7 +348,9 @@ function loadPreferenceValues(): void {
   $<HTMLInputElement>('pref-translate-on-select').checked = prefs.translateOnSelect;
   $<HTMLInputElement>('pref-translate-on-hover').checked = prefs.translateOnHover;
   $<HTMLInputElement>('pref-hover-delay').value = String(prefs.hoverDelay);
+  $<HTMLSelectElement>('pref-page-scope').value = prefs.pageScope === 'all' ? 'all' : 'main';
   $<HTMLInputElement>('pref-ai-context').checked = prefs.aiContext === true;
+  $<HTMLInputElement>('pref-on-demand').checked = prefs.translationOnDemand === true;
   $<HTMLInputElement>('pref-page-cache').checked = prefs.pageCache !== false;
   $<HTMLInputElement>('pref-auto-terms').checked = prefs.autoTerms !== false;
   $<HTMLInputElement>('pref-enable-pdf').checked = prefs.enablePdfTranslation;
@@ -863,7 +865,9 @@ async function savePreferences(): Promise<void> {
     translateOnSelect: $<HTMLInputElement>('pref-translate-on-select').checked,
     translateOnHover: $<HTMLInputElement>('pref-translate-on-hover').checked,
     hoverDelay: Number($<HTMLInputElement>('pref-hover-delay').value) || 500,
+    pageScope: $<HTMLSelectElement>('pref-page-scope').value as UserPreferences['pageScope'],
     aiContext: $<HTMLInputElement>('pref-ai-context').checked,
+    translationOnDemand: $<HTMLInputElement>('pref-on-demand').checked,
     pageCache: $<HTMLInputElement>('pref-page-cache').checked,
     autoTerms: $<HTMLInputElement>('pref-auto-terms').checked,
     enablePdfTranslation: $<HTMLInputElement>('pref-enable-pdf').checked,

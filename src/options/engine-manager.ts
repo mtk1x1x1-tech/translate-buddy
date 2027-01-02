@@ -66,7 +66,7 @@ export function renderEngineManager(
             `<option value="${p}" ${p === (profile?.protocol || builtin?.id || 'custom') ? 'selected' : ''}>${p === 'custom' ? 'OpenAI 相容 API' : escapeHtml(ENGINE_CONFIGS[p as EngineId].displayName)}</option>`).join('')}
         </select></label>`
       : `<label>引擎類型<input value="${escapeHtml(builtin ? `內建 · ${builtin.name}` : '自訂')}" readonly></label>`;
-    // NVIDIA 內建引擎：模型為下拉選單（Riva Translate 兩顆），其餘引擎自由輸入。
+    // NVIDIA 內建引擎：模型為下拉選單（通用 LLM），其餘引擎自由輸入。
     const modelField = id === 'nvidia'
       ? `<label>模型<select name="model">${NVIDIA_MODELS.map(m =>
           `<option value="${m}"${m === (config.model || NVIDIA_DEFAULT_MODEL) ? ' selected' : ''}>${m}</option>`).join('')}</select></label>`

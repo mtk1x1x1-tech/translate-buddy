@@ -23,7 +23,7 @@ import type {
   ErrorCode,
   UserPreferences,
 } from '../types';
-import { ENGINE_CONFIGS, createError, resolveSystemPrompt, NVIDIA_DEFAULT_MODEL, NVIDIA_EN_ONLY_MODELS } from '../types';
+import { ENGINE_CONFIGS, createError, resolveSystemPrompt, NVIDIA_DEFAULT_MODEL, NVIDIA_MODELS, NVIDIA_EN_ONLY_MODELS } from '../types';
 import { getApiKey, getPreferences } from '../storage';
 import { translationBatchSize } from '../engine-settings';
 import { TranslationLane } from '../translation-lane';
@@ -151,7 +151,7 @@ abstract class BaseEngine {
   protected async translateOpenAICompatible(
     engineId: 'nvidia' | 'custom',
     request: TranslationRequest,
-    opts: { endpoint: string; model: string; headers: Record<string, string>; temperature: number; batchSize: number }
+    opts: { endpoint: string; model: string; headers: Record<string, string>; temperature: number; batchSize: number; extraBody?: Record<string, unknown> }
   ): Promise<TranslationResponse> {
     const texts = Array.isArray(request.text) ? request.text : [request.text];
     const label = engineId === 'custom' ? '自定義 API' : 'NVIDIA API';
@@ -189,6 +189,7 @@ abstract class BaseEngine {
           ],
           temperature: opts.temperature,
           max_tokens: 4096,
+          ...(opts.extraBody ?? {}),
         }),
       });
       if (data.error) {
@@ -270,7 +271,7 @@ abstract class BaseEngine {
       case 403:
         return createError('QUOTA_EXCEEDED', `沒有權限或額度已用盡（HTTP 403）${serverMessage}`, data);
       case 404:
-        return createError('ENGINE_UNAVAILABLE', `找不到 API Endpoint（HTTP 404），請確認網址是否需包含 /v1/chat/completions 等路徑${serverMessage}`, data);
+        return createError('ENGINE_UNAVAILABLE', `找不到 API Endpoint 或模型（HTTP 404），請確認網址與模型名稱是否正確${serverMessage}`, data);
       case 429: {
         const retryAfter = typeof data.retry_after === 'number' ? data.retry_after : 60;
         return createError('RATE_LIMITED', `請求過於頻繁（HTTP 429），請稍後再試${serverMessage}`, { retryAfter });
@@ -1460,10 +1461,12 @@ class NvidiaEngine extends BaseEngine {
     if (!this.config.apiKey) {
       throw createError('INVALID_API_KEY', 'NVIDIA API Key 未設定（至 build.nvidia.com 免費申請）');
     }
-    const selectedModel = this.config.model || NVIDIA_DEFAULT_MODEL;
-    // 漫畫／Webtoon 非英語源語對（呼叫端送 modelOverride）：僅 en↔X 模型
-    // （riva-translate-4b-instruct-v2）強制改用 any-to-any 1.6b；
-    // gpt-oss-20b、1.6b 等能處理非英語語對的模型照使用者選擇。
+    // 已儲存的舊模型（已下架的 riva-translate-4b-instruct-v2／1.6b、EOL 的
+    // gpt-oss-20b）不在目前清單 → 回落預設模型，避免 404／410 或慢速端點。
+    const savedModel = this.config.model;
+    const selectedModel = savedModel && NVIDIA_MODELS.includes(savedModel)
+      ? savedModel
+      : NVIDIA_DEFAULT_MODEL;
     const model = request.modelOverride && NVIDIA_EN_ONLY_MODELS.includes(selectedModel)
       ? request.modelOverride
       : selectedModel;
@@ -1476,9 +1479,14 @@ class NvidiaEngine extends BaseEngine {
         'Authorization': `Bearer ${this.config.apiKey}`,
         ...this.config.customHeaders,
       },
-      // Riva 為專用 MT 模型，採確定性輸出（NVIDIA 官方範例 temperature=0）。
+      // 翻譯採確定性輸出（temperature=0）。
       temperature: this.config.temperature ?? 0,
       batchSize: translationBatchSize(this.config.batchSize),
+      // Nemotron 3.5 預設開啟 thinking（會先生成一大段推理內容才翻譯）；
+      // 翻譯不需要推理，關閉後只輸出譯文大幅降低延遲。
+      ...(model.startsWith('nvidia/nemotron')
+        ? { extraBody: { chat_template_kwargs: { enable_thinking: false } } }
+        : {}),
     });
   }
 

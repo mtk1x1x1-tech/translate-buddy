@@ -39,7 +39,7 @@ export function pagePayload(prefs: UserPreferences = DEFAULT_PREFERENCES, site?:
     targetLang: prefs.targetLanguage,
     engine: engines.some(engine => engine.id === requestedEngine)
       ? requestedEngine : engines.find(engine => engine.id === prefs.defaultEngine)?.id ?? engines[0]?.id ?? 'google',
-    scope: site?.scope ?? 'main',
+    scope: site?.scope ?? prefs.pageScope ?? 'main',
     selector: site?.scope === 'section' ? site.selector : undefined,
     displayMode: site?.displayMode ?? (prefs.showOriginalText === false ? 'replace' : prefs.translationDisplayMode),
     showOriginal: true,

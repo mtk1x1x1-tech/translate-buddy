@@ -63,9 +63,21 @@
             <label>懸停延遲（毫秒）</label>
             <input type="number" id="pref-hover-delay" min="100" max="3000" step="100">
           </div>
+          <div class="field">
+            <label for="pref-page-scope">網頁翻譯範圍</label>
+            <select id="pref-page-scope">
+              <option value="main">只翻正文</option>
+              <option value="all">翻譯整頁</option>
+            </select>
+            <p class="hint">網頁翻譯預設只處理主要內容；選擇「翻譯整頁」會連導覽列、側欄、頁尾一起翻譯。</p>
+          </div>
           <div class="field field-checkbox">
             <label><input type="checkbox" id="pref-ai-context"> 預設啟用 AI 上下文翻譯</label>
-            <p class="hint">網頁會參考標題、相鄰原文與前段譯文。PDF、電子書及字幕也會提供少量上下文。可在側邊欄為個別網站調整。</p>
+            <p class="hint">網頁會參考標題、相鄰原文與前段譯文。PDF、電子書及字幕也會提供少量上下文。</p>
+          </div>
+          <div class="field field-checkbox">
+            <label><input type="checkbox" id="pref-on-demand"> 只翻讀到的內容（不預先翻譯整頁）</label>
+            <p class="hint">照閱讀進度逐段翻譯：看不到的段落等捲動到時才送翻譯，省額度也比較快看到結果。</p>
           </div>
           <div class="field field-checkbox">
             <label><input type="checkbox" id="pref-auto-terms"> 網頁自動保留專有名詞</label>
@@ -432,7 +444,7 @@
               <option value="ltr">左到右</option>
               <option value="webtoon">Webtoon（直向長條・橫排，如 Naver）</option>
             </select>
-            <p class="hint">側邊欄的漫畫按鈕會依照上面的設定啟動。在 Naver Webtoon（comic.naver.com）會自動切換：韓文 OCR＋直向長條模式，不需要改設定。</p>
+            <p class="hint">在漫畫頁按右鍵選「翻譯此頁漫畫」或快捷鍵（預設 Alt+M）即可依上面的設定啟動。在 Naver Webtoon（comic.naver.com）會自動切換：韓文 OCR＋直向長條模式，不需要改設定。</p>
           </div>
         </div>
 
@@ -499,7 +511,7 @@
           <h3>使用方法</h3>
           <ol class="steps">
             <li>在這頁勾選「使用漫畫專用 OCR」，選好模型與譯文外觀。</li>
-            <li>打開漫畫頁面，從側邊欄按「自動翻譯日文漫畫」或「快速翻譯」。</li>
+            <li>打開漫畫頁面，按右鍵選「翻譯此頁漫畫」或快捷鍵（Alt+M）。</li>
             <li>圖片右上角的工具列可切換「查看原圖／顯示譯文」。</li>
           </ol>
         </div>

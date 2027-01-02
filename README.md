@@ -2,13 +2,22 @@
 
 Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 
+## v1.11.0 更新說明
+
+側邊欄精簡＋設定集中：
+
+1. **側邊欄只剩必要操作**：前台只保留「翻譯此頁面／恢復原文」、翻譯進度與失敗重試；頁面偏好（翻譯範圍、譯文顯示、選取區塊、網頁術語表、AI 上下文、只翻讀到的內容、記住此網站）、翻譯引擎、AI 專家、PDF／字幕／電子書／術語表／歷史記錄入口、今日用量、來源／目標語言與快速翻譯全部移除，一律改由設定頁調整。
+2. **設定頁補齊網頁翻譯選項**：新增「網頁翻譯範圍」（只翻正文／翻譯整頁）與「只翻讀到的內容（不預先翻譯整頁）」；側邊欄、懸浮球、右鍵選單與快捷鍵都讀同一份設定。
+3. **漫畫翻譯入口保留**：側邊欄保留「漫畫翻譯」卡片（目前設定摘要、「翻譯設定」按鈕、翻譯此頁漫畫／快速翻譯此頁漫畫）；模型、閱讀方向、GPU 等選項仍在設定頁的漫畫翻譯分頁。
+4. **NVIDIA 引擎**：預設模型改為 `nvidia/nemotron-3.5-lightning-30b-a3b`（翻譯時關閉 thinking），備選 `google/gemma-3-12b-it`；舊 Riva／gpt-oss 模型自動回落預設。
+
 ## v1.9.0 更新說明
 
 引擎清單精簡＋內建 NVIDIA：
 
 1. **引擎清單精簡**：內建引擎剩 Google、Gemini、Bing、有道翻譯、騰訊 Hy 翻譯、NVIDIA 六種；DeepL、OpenAI GPT、Claude、彩雲小譯、火山引擎已移除（程式碼、API Key 驗證與專屬測試一併清除）。指向已移除引擎的舊設定會自動回落安全值，既有安裝不會壞。
-2. **NVIDIA 內建引擎**：OpenAI 相容端點（integrate.api.nvidia.com），自行填入 build.nvidia.com 免費 Key 即可。模型可選 `riva-translate-1.6b`（預設，Riva 專用翻譯，支援任意語對）、`riva-translate-4b-instruct-v2`（Riva 專用翻譯，僅 en↔X）與 `openai/gpt-oss-20b`（OpenAI 通用推理模型；其 free endpoint 已被 NVIDIA 標記 deprecated，可用性依官方現況）。
-3. **漫畫／Webtoon 強制模型**：非英語源語對（ja→zh、ko→zh，含自動偵測）若選中 en↔X-only 的 riva-translate-4b-instruct-v2，自動強制改用 riva-translate-1.6b；gpt-oss-20b 與 1.6b 照使用者選擇。
+2. **NVIDIA 內建引擎**：OpenAI 相容端點（integrate.api.nvidia.com），自行填入 build.nvidia.com 免費 Key 即可。模型可選 `nvidia/nemotron-3.5-lightning-30b-a3b`（預設，低延遲 MoE；翻譯時關閉 thinking，支援英／日／中文等）與 `google/gemma-3-12b-it`（多語系備選）。舊的 `riva-translate-4b-instruct-v2`／`riva-translate-1.6b`（速度慢或已下架）與 `openai/gpt-oss-20b`（已 EOL）會自動回落預設模型。
+3. **漫畫／Webtoon 強制模型**：非英語源語對（ja→zh、ko→zh，含自動偵測）沿用所選通用 LLM 模型（`nemotron-3.5-lightning` 本身即可處理）。
 4. **自訂引擎機制保留**：內建「自定義 API」模板移出清單，但「新增翻譯引擎」功能保留——仍可加入自己的 OpenAI 相容或 Gemini 協議引擎。
 5. **測試門禁**：engines-architecture 新增引擎清單釘選測試（防止誤加回已移除引擎）；DeepL 專屬測試隨引擎移除。
 
@@ -58,7 +67,7 @@ Chrome MV3 雙語翻譯擴充功能。所有功能免費開放，無付費牆。
 
 ## 漫畫模式（漫畫／Webtoon）
 
-設定 → 漫畫翻譯 可調整模型、閱讀方向、GPU、連續翻譯與譯文字型。側邊欄「翻譯此頁漫畫」按鈕或 `Alt+M` 啟動。
+設定 → 漫畫翻譯 可調整模型、閱讀方向、GPU、連續翻譯與譯文字型。漫畫頁右鍵「翻譯此頁漫畫」或 `Alt+M` 啟動。
 
 - **日本漫畫**：直排文字，專用氣泡偵測（YOLO）＋ CharSpot 漫畫 OCR（模型首次啟用時下載、本機執行）。
 - **Naver Webtoon（comic.naver.com）內建支援**：在 Naver 開啟漫畫翻譯會**自動切換**為「韓文 OCR＋直向長條模式」，不需要改任何設定；捲動頁面時持續翻譯可見的切圖。
@@ -83,7 +92,7 @@ translate-buddy/
 │   │   ├── epub.ts           # 電子書段落翻譯、捲動自動翻譯
 │   │   ├── image.ts          # 漫畫／圖片翻譯、覆蓋層與自動掃描
 │   │   └── input.ts          # 輸入框 Ctrl+Enter 翻譯
-│   ├── sidepanel/            # 主介面（彈出／側邊欄）
+│   ├── sidepanel/            # 彈出／側邊欄：只有翻譯按鈕與進度（設定全在 options）
 │   ├── options/              # 完整設定頁
 │   └── shared/
 │       ├── engines/          # 各翻譯引擎實作 + 錯誤降級鏈
@@ -130,7 +139,7 @@ npm test             # 全部測試（建置 + 檢查 + 色票門禁 + e2e）
 設定 → 翻譯引擎 → API Keys，填入對應金鑰：
 
 - Gemini: [aistudio.google.com](https://aistudio.google.com)
-- NVIDIA: [build.nvidia.com](https://build.nvidia.com)（免費金鑰；模型可選 `riva-translate-1.6b`（預設，Riva 專用翻譯，支援任意語對）、`riva-translate-4b-instruct-v2`（Riva 專用翻譯，僅支援 en↔X）、`openai/gpt-oss-20b`（OpenAI 通用推理模型；其 free endpoint 已被 NVIDIA 標記 deprecated，可用性依官方現況））
+- NVIDIA: [build.nvidia.com](https://build.nvidia.com)（免費金鑰；模型可選 `nvidia/nemotron-3.5-lightning-30b-a3b`（預設，低延遲，翻譯時關閉 thinking）、`google/gemma-3-12b-it`（多語系備選）；舊 `riva-translate-4b-instruct-v2`／`1.6b` 與 `openai/gpt-oss-20b` 會自動回落預設模型）
 - 有道：有道智雲開放平台申請後填入
 
 API Key 以 AES-256-GCM 加密儲存在本機，不會上傳。

@@ -336,6 +336,8 @@ export interface UserPreferences {
   promptPrefilled?: boolean;
   /** 預設只翻譯讀到的內容（按閱讀進度，不預先翻譯整頁） */
   translationOnDemand?: boolean;
+  /** 網頁翻譯範圍：main = 只翻正文、all = 翻譯整頁（預設 main） */
+  pageScope?: 'main' | 'all';
   excludedDomains: string[];
   includedDomains: string[];
   
